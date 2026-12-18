@@ -48,13 +48,15 @@ Entscheidungen, die das Projekt prägen:
 ## Die App
 
 <div align="center">
-<img src="assets/01-start.png" width="260" alt="Start-Bühne der Herbs-App">
-&nbsp;
-<img src="assets/02-pflege.png" width="260" alt="Pflege: Wasser, automatische Düngung, Zeitplan">
-&nbsp;
-<img src="assets/03-verlauf.png" width="260" alt="Verlauf der Nährstoffe und Wassertemperatur">
+<img src="assets/01-start.png" width="230" alt="Start-Bühne der Herbs-App">
+<img src="assets/02-pflege.png" width="230" alt="Pflege: Wasser, automatische Düngung, Zeitplan">
+<img src="assets/03-verlauf.png" width="230" alt="Verlauf der Nährstoffe und Wassertemperatur">
+<br><br>
+<img src="assets/04-meldungen.png" width="230" alt="Meldungen in einfacher Sprache">
+<img src="assets/05-start-dunkel.png" width="230" alt="Start-Bühne im Dunkelmodus">
+<img src="assets/06-pflege-dunkel.png" width="230" alt="Pflege im Dunkelmodus">
 
-*Screenshots vom iPhone-18-Pro-Simulator, aktuell mit simulierten Daten (Mock-Gerät).*
+*Start · Pflege · Verlauf · Meldungen · Dunkelmodus. Screenshots vom iPhone-18-Pro-Simulator, aktuell mit simulierten Daten (Mock-Gerät).*
 </div>
 
 Native **SwiftUI**-App für iPhone und Mac, ohne Fremdpakete.
@@ -85,6 +87,70 @@ flowchart LR
 ```
 
 Die App greift ausschließlich über das Protokoll `DeviceClient` auf das Gerät zu. Dadurch lassen sich Mock und echter `ESP32Client` austauschen. Das Datenformat ist in [docs/API.md](docs/API.md) festgelegt, und die Beispiele unter [Frontend/Fixtures/](Frontend/Fixtures/) dienen später auch der Firmware als Referenz.
+
+### Hardware-Entwurf (5 V, USB-C)
+
+```mermaid
+flowchart TB
+    PSU["USB-C-Netzteil<br/>5 V · 2–3 A"] --> RAIL["5-V-Schiene<br/>Elko 470 µF · gemeinsame Masse"]
+    RAIL --> ESP["ESP32 DevKit"]
+    RAIL --> M1["MOSFET 1<br/>+ Freilaufdiode"]
+    RAIL --> M2["MOSFET 2<br/>+ Freilaufdiode"]
+    ESP -->|GPIO25| M1 --> P1["Tauchpumpe<br/>Umwälzung"]
+    ESP -->|GPIO26| M2 --> P2["Peristaltikpumpe<br/>Dünger"]
+    ESP <-->|"I²C · GPIO21/22"| AIR["Luft: BME280/AHT20<br/>Licht: BH1750"]
+    ESP <-->|"1-Wire · GPIO4"| WT["Wassertemperatur<br/>DS18B20"]
+    ESP <-->|"ADC · GPIO35"| EC["EC/TDS-Sensor"]
+    ESP <-->|"GPIO34"| FL["Füllstand<br/>Schwimmerschalter"]
+```
+
+> Pinbelegung und Bauteile sind ein **Entwurf** und noch nicht gegen Datenblätter der gekauften Teile geprüft. Details und Sicherheits-Checkliste: [docs/HARDWARE.md](docs/HARDWARE.md).
+
+### Sicherheitskonzept
+
+- **Failsafe auf dem Gerät:** Fällt WLAN oder Uhrzeit aus, läuft die Umwälzpumpe weiter, die Dosierung bleibt aus.
+- **Harte Dosiergrenzen in der Firmware**, nicht nur in der App. Dazu eine Stundengrenze und ein pH-Schutz für die automatische Düngung.
+- **Trockenlaufschutz** über den Schwimmerschalter hat Vorrang vor „Pumpe an“.
+- **Kopplung per PIN**, danach Bearer-Token. Keine Standardpasswörter.
+
+### Datenvertrag (Auszug)
+
+Alles läuft über einen versionierten JSON-Vertrag ([docs/API.md](docs/API.md)). Beispiel `GET /api/v1/state`, hier gekürzt:
+
+```json
+{
+  "measurements": { "water_temp_C": 21.0, "ec_mS_cm": 1.62, "ph": null, "level_pct": 78 },
+  "sensor_status": { "ec_mS_cm": "ok", "ph": "not_installed" },
+  "actuators": {
+    "circulation": { "on": true, "mode": "auto", "reason": "schedule" },
+    "dosing": { "state": "idle", "dosed_today_ml": 6.0, "calibrated": true }
+  }
+}
+```
+
+Fehlende Sensoren stehen als `null` mit Status `not_installed`, die App kommt damit zurecht. Unbekannte Felder und Codes dürfen sie nicht abstürzen lassen.
+
+### Tech-Stack
+
+| Ebene | Technik |
+|---|---|
+| App | Swift, SwiftUI, Swift Charts, Bonjour (`NWBrowser`), `URLSession` (REST und WebSocket), Schlüsselbund |
+| Gerät | ESP32 (WLAN), geplant mit Arduino-/PlatformIO-Firmware |
+| CAD | Onshape mit FeatureScript |
+| Elektronik | draw.io (Blockschaltbild), Lochraster-Aufbau |
+| Qualität | 12 Testskripte (`swiftc`), Layout-Regeln, Kontrastprüfung |
+
+### App-Aufbau
+
+Rund 84 Swift-Dateien und knapp 10.000 Zeilen, nach Funktion sortiert:
+
+```text
+HydroApp/
+├── App/          Verbindung, Modus, Navigation
+├── Client/       DeviceClient, Mock- und ESP32-Client, Bonjour, Token-Speicher
+├── Models/       Codable-Modelle des Datenvertrags
+└── Views/        Home · Care · History · Messages · Settings · Welcome · Shared (Designsystem)
+```
 
 ## Repository-Struktur
 
