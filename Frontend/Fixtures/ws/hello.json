@@ -1,0 +1,1 @@
+{ "type": "hello", "seq": 0, "data": { "api_version": 1, "state_interval_s": 2 } }

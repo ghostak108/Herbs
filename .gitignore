@@ -1,0 +1,16 @@
+.DS_Store
+xcuserdata/
+*.xcuserstate
+DerivedData/
+build/
+.build/
+.swiftpm/
+*.xcarchive
+.ruff_cache/
+.pio/
+Firmware/**/secrets*.h
+!Firmware/**/secrets.example.h
+*.bkp
+*.dtmp
+.$*.bkp
+.$*.dtmp

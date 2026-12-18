@@ -1,0 +1,1 @@
+{ "error": { "code": "too_many_attempts", "message": "PIN gesperrt.", "details": { "retry_after_s": 30 } } }

@@ -1,0 +1,1 @@
+{ "error": { "code": "flux_capacitor_overheated", "message": "Unbekannter Fehler aus einer neueren Firmware.", "details": { "temp_C": 1210 } } }

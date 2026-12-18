@@ -1,0 +1,1 @@
+{"type": "event", "seq": 7, "data": {"type": "auto_dosing_blocked", "t_utc": "2026-12-14T10:30:00Z", "data": {"reason": "tank_empty"}}}

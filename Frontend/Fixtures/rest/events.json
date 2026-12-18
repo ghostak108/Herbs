@@ -1,0 +1,9 @@
+{
+  "events": [
+    {
+      "t_utc": "2026-12-14T08:00:05Z",
+      "type": "dosing_finished",
+      "data": { "job_id": "d-0042", "dosed_ml": 2.0, "source": "schedule", "aborted": false }
+    }
+  ]
+}

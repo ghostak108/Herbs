@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Herbs – Startbühne (Schritt H11d), Referenzskizze</title>
+<style>
+  /* Nur Referenz für den Bau in SwiftUI (PlantHero.swift). Wert- und Farbquellen: Abschnitt „Farben“ in h11d-startbuehne.md. */
+  body{font-family:-apple-system,system-ui,sans-serif;margin:20px;background:#e9e6d8;color:#14201A}
+  h1{font-size:18px;font-weight:500;margin:0 0 4px}
+  p.n{font-size:13px;color:#4A5A50;margin:0 0 16px;max-width:760px}
+  #r{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+  .lab{font-size:12px;color:#4A5A50;margin-bottom:4px}
+</style>
+</head>
+<body>
+<h1>Startbühne: randlose Bühne mit Zustandsverlauf (Noah: „wirklich schön“, 2026-12-15)</h1>
+<p class="n">Vier Zustände (gut, Hinweis, Jetzt handeln, unbekannt), jeweils hell und dunkel. Das ist eine Skizze im Browser (SVG), keine Pixelvorlage: Im Bau wird sie als SwiftUI-Zeichnung (Path/Canvas) nachgebaut. Details und Maße: <code>h11d-startbuehne.md</code>.</p>
+<div id="r"></div>
+<script>
+const P={light:{paper:'#F7F4E4',ink:'#14201A',ink2:'#4A5A50',ln:'#14301F',pot:'#C9805A',potL:'#E3A683',band:'#CDE9DA',bd:'rgba(20,32,26,.25)'},dark:{paper:'#0E2A1F',ink:'#EAF2EC',ink2:'#B5C4BA',ln:'#08170F',pot:'#B8683F',potL:'#D58A5E',band:'#5FA88A',bd:'rgba(234,242,236,.25)'}};
+const S={
+good:{n:'gut',t:'Deinen Kräutern geht es gut',h:'',p:'Alles in Ordnung',d:0,lf:[['#4CAF60','#7CCB84'],['#2E8A4A','#5BB36A'],['#3E9A55','#6DC27A']],lg:['#CFE8D5','#F7F4E4'],dg:['#1E5C40','#0E2A1F'],pl:['rgba(30,127,82,.14)','#1E7F52'],pd:['rgba(102,187,106,.2)','#66BB6A'],tl:'rgba(30,127,82,',td:'rgba(102,187,106,',deco:'spark'},
+notice:{n:'Hinweis',t:'Bald mal nachsehen',h:'',p:'Bald nachsehen',d:14,lf:[['#4CAF60','#7CCB84'],['#2E8A4A','#5BB36A'],['#3E9A55','#6DC27A']],lg:['#F3E6BE','#F7F4E4'],dg:['#3B4A26','#0E2A1F'],pl:['rgba(160,110,0,.16)','#7A5200'],pd:['rgba(240,190,80,.2)','#F0BE50'],tl:'rgba(180,140,40,',td:'rgba(240,190,80,',deco:'drop'},
+action:{n:'Jetzt handeln',t:'Dein Basilikum braucht Wasser',h:'Der Tank ist fast leer.',p:'Jetzt handeln',d:34,lf:[['#C2AB4E','#E0CC7A'],['#A68E3E','#CDB765'],['#B79F46','#D8C470']],lg:['#F3CDB8','#F7F4E4'],dg:['#5A2E24','#0E2A1F'],pl:['rgba(180,60,40,.16)','#A02E1C'],pd:['rgba(255,140,110,.2)','#FF8C6E'],tl:'rgba(170,70,40,',td:'rgba(255,140,110,',deco:'drop'},
+unknown:{n:'unbekannt',t:'Gerade keine Verbindung',h:'',p:'Stand unbekannt',d:10,lf:[['#9AA89F','#B9C5BD'],['#8B9990','#AAB8B0'],['#93A198','#B2C0B8']],lg:['#E3E6E0','#F7F4E4'],dg:['#2A3A33','#0E2A1F'],pl:['rgba(74,90,80,.14)','#4A5A50'],pd:['rgba(181,196,186,.18)','#B5C4BA'],tl:'rgba(90,100,95,',td:'rgba(180,195,185,',deco:'none'}};
+const q=(a,b,c,t)=>[(1-t)*(1-t)*a[0]+2*(1-t)*t*b[0]+t*t*c[0],(1-t)*(1-t)*a[1]+2*(1-t)*t*b[1]+t*t*c[1]];
+const LF='M0 0 C 12 -8 16 -27 0 -44 C -16 -27 -12 -8 0 0Z',LH='M0 0 C -12 -8 -16 -27 0 -44 C -2 -28 -2 -10 0 0Z';
+function leaf(x,y,rot,sc,col,ln){return `<g transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${rot.toFixed(0)}) scale(${sc.toFixed(2)})"><path d="${LF}" fill="${col[0]}"/><path d="${LH}" fill="${col[1]}"/><path d="${LF}" fill="none" stroke="${ln}" stroke-width="${(1.5/sc).toFixed(2)}" stroke-linejoin="round"/><path d="M0 -3 L0 -38" stroke="${col[1]}" stroke-width="${(1.2/sc).toFixed(2)}" stroke-linecap="round"/></g>`}
+function plant(c,s){const dr=s.d,ln=c.ln;let o='';
+const E=[[-64,-110],[64,-106],[-36,-150],[38,-146],[0,-168]];
+E.forEach(([ex,ey],si)=>{const p=[[ex*.12,-48],[ex*.45,-100],[ex,ey+dr*(Math.abs(ex)/60+.3)]];const lean=Math.sign(ex);
+o+=`<path d="M${p[0]} Q${p[1]} ${p[2]}" fill="none" stroke="${ln}" stroke-width="2.4" stroke-linecap="round"/>`;
+[.3,.5,.7,.88].forEach((t,i)=>{const [x,y]=q(...p,t),side=i%2?1:-1,rot=side*(62-i*9+dr*.8)+lean*6;o+=leaf(x,y,rot,1.12-i*.1-(si>1?.06:0),s.lf[(i+si)%3],ln)});
+const [tx,ty]=q(...p,1);o+=leaf(tx,ty,lean*(16+dr*.9),.95,s.lf[si%3],ln)});
+const pot=`<ellipse cx="0" cy="14" rx="50" ry="7" fill="${c.ln}" opacity=".22"/><path d="M-30 8 L-30 14 Q0 20 30 14 L30 8Z" fill="${c.potL}" stroke="${ln}" stroke-width="2"/><path d="M-42 -42 Q-48 -8 -31 10 Q0 17 31 10 Q48 -8 42 -42Z" fill="${c.pot}" stroke="${ln}" stroke-width="2" stroke-linejoin="round"/><path d="M-45 -26 Q0 -20 45 -26 L44 -14 Q0 -8 -44 -14Z" fill="${c.band}" stroke="${ln}" stroke-width="1.6" stroke-linejoin="round"/><path d="M-30 -6 Q-28 2 -22 7" stroke="${c.potL}" stroke-width="4" stroke-linecap="round" fill="none"/><rect x="-46" y="-56" width="92" height="17" rx="7" fill="${c.pot}" stroke="${ln}" stroke-width="2"/><path d="M-38 -50 L38 -50" stroke="${c.potL}" stroke-width="2.2" stroke-linecap="round"/>`;
+return `<svg viewBox="-115 -215 230 240" width="100%" height="100%" preserveAspectRatio="xMidYMax meet" aria-hidden="true">${o}${pot}</svg>`}
+function bg(c,s,m){const t=(m==='light'?s.tl:s.td),a=m==='light'?[.1,.14,.2]:[.07,.1,.14],w=m==='light'?'rgba(255,255,255,.4)':'rgba(255,255,255,.05)',d=m==='light'?'#14301F':'#EAF2EC';
+let o=`<path d="M-10 120 C 40 70, 90 150, 140 100 S 210 60 240 90 L240 300 L-10 300Z" fill="${w}"/><path d="M-10 170 C 50 130, 100 200, 160 160 S 215 140 240 150 L240 300 L-10 300Z" fill="${t}${a[0]})"/><path d="M-10 240 C 60 214, 120 262, 180 232 S 225 226 240 230 L240 310 L-10 310Z" fill="${t}${a[1]})"/>`;
+[[-8,90,-35,3.1],[228,60,40,3.4],[-14,230,-70,2.6],[232,200,75,2.8],[150,-6,170,2.2]].forEach(([x,y,r,k])=>{o+=`<g transform="translate(${x} ${y}) rotate(${r}) scale(${k})"><path d="${LF}" fill="${t}${a[1]})"/><path d="M0 -3 L0 -38" stroke="${w}" stroke-width=".8"/></g>`});
+const sprig=(x,y,r,k)=>`<g transform="translate(${x} ${y}) rotate(${r}) scale(${k})" opacity=".5"><path d="M0 0 Q2 -24 0 -50" stroke="${d}" stroke-width="1.4" fill="none" stroke-linecap="round"/>${[-14,-28,-42].map((yy,i)=>`<path d="M0 ${yy} q${i%2?9:-9} -2 ${i%2?12:-12} -10 q${i%2?-9:9} 0 ${i%2?-12:12} 10z" fill="none" stroke="${d}" stroke-width="1.2"/>`).join('')}</g>`;
+o+=sprig(40,150,-12,.8)+sprig(184,132,14,.7)+sprig(26,58,20,.55)+sprig(196,34,-18,.55);
+[[64,58],[160,64],[110,34],[36,108],[186,92],[78,150],[142,142],[20,30],[204,120]].forEach(([x,y],i)=>{o+=`<circle cx="${x}" cy="${y}" r="${i%3?1.7:2.6}" fill="${d}" opacity=".3"/>`});
+const sym=s.deco==='spark'?(x,y,k)=>`<path d="M${x} ${y-6*k}V${y+6*k}M${x-6*k} ${y}H${x+6*k}" stroke="${d}" stroke-width="1.5" stroke-linecap="round" opacity=".5"/>`:s.deco==='drop'?(x,y,k)=>`<path d="M${x} ${y-6*k}Q${x+5*k} ${y+1*k} ${x} ${y+5*k}Q${x-5*k} ${y+1*k} ${x} ${y-6*k}Z" fill="none" stroke="${d}" stroke-width="1.4" opacity=".5"/>`:()=>'';
+[[52,82,1],[170,46,.8],[30,130,.7],[188,164,1],[116,70,.6],[96,20,.7]].forEach(([x,y,k])=>{o+=sym(x,y,k)});
+return `<svg viewBox="0 0 220 300" width="100%" height="100%" preserveAspectRatio="xMidYMid slice" aria-hidden="true" style="position:absolute;inset:0">${o}</svg>`}
+function phone(k,m){const c=P[m],s=S[k],g=m==='light'?s.lg:s.dg,pc=m==='light'?s.pl:s.pd;
+return `<div><div class="lab">${s.n} · ${m==='light'?'hell':'dunkel'}</div>
+<div style="position:relative;height:450px;border-radius:24px;overflow:hidden;border:1px solid rgba(0,0,0,.2);background:${c.paper}">
+<div style="position:absolute;inset:0 0 auto 0;height:70%;background:linear-gradient(${g[0]},${g[1]});overflow:hidden">${bg(c,s,m)}</div>
+<div style="position:absolute;top:10px;left:14px;font-size:11px;color:${c.ink2}">Herbs</div>
+<div style="position:absolute;left:0;right:0;top:34px;height:250px">${plant(c,s)}</div>
+<div style="position:absolute;left:12px;right:12px;top:282px;background:${c.paper};border:1px solid ${c.bd};border-radius:16px;padding:10px 10px 11px;text-align:center"><div style="font-size:14px;font-weight:500;color:${c.ink};line-height:1.25">${s.t}</div><div style="margin-top:6px"><span style="display:inline-block;font-size:11px;font-weight:500;padding:3px 10px;border-radius:99px;background:${pc[0]};color:${pc[1]}">${s.p}</span></div>${s.h?`<div style="font-size:12px;color:${c.ink};margin-top:6px">${s.h}</div>`:''}</div>
+<div style="position:absolute;left:0;right:0;bottom:8px;text-align:center;font-size:11px;color:${c.ink2}">&#8964;<br>Werte</div></div></div>`}
+const r=document.getElementById('r');
+['light','dark'].forEach(m=>['good','notice','action','unknown'].forEach(k=>r.insertAdjacentHTML('beforeend',phone(k,m))));
+</script>
+</body>
+</html>

@@ -1,0 +1,186 @@
+<mxfile host="app.diagrams.net">
+  <diagram id="elektrik" name="Elektrik-Architektur">
+    <mxGraphModel dx="1923" dy="818" grid="0" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1520" pageHeight="1080" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="title" parent="1" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=top;fontSize=12;" value="&lt;b style=&quot;font-size:18px&quot;&gt;HYDROPONIK Elektrik-Architektur (V5: Ultra-Budget, 5 V USB-C)&lt;/b&gt;&lt;br&gt;Verschiedene Farben sind verschiedene Spannungsebenen! Alles außer Schläuchen und Technik wird 3D-gedruckt." vertex="1">
+          <mxGeometry height="40" width="1150" x="40" y="5" as="geometry" />
+        </mxCell>
+        <mxCell id="schuko" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fontSize=11;fillColor=#f8cecc;strokeColor=#b85450;strokeWidth=2;" value="&lt;b&gt;Schuko-Steckdose&lt;/b&gt;&lt;br&gt;230 V AC (Hausinstallation, FI/RCD)" vertex="1">
+          <mxGeometry height="60" width="160" x="40" y="110" as="geometry" />
+        </mxCell>
+        <mxCell id="kabel" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fontSize=11;fillColor=#f8cecc;strokeColor=#b85450;strokeWidth=2;" value="&lt;b&gt;Netzkabel mit Schuko-Stecker&lt;/b&gt;" vertex="1">
+          <mxGeometry height="50" width="160" x="40" y="200" as="geometry" />
+        </mxCell>
+        <mxCell id="netzteil" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fontSize=11;fillColor=#f8cecc;strokeColor=#b85450;strokeWidth=2;" value="&lt;b&gt;USB-C-Netzteil&lt;/b&gt;&lt;br&gt;230 V AC → 5 V DC, 2–3 A&lt;br&gt;(fertig, CE, z. B. altes Handyladegerät)" vertex="1">
+          <mxGeometry height="80" width="160" x="40" y="280" as="geometry" />
+        </mxCell>
+        <mxCell id="sich" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fontSize=11;fillColor=#ffe6cc;strokeColor=#d79b00;strokeWidth=2;" value="&lt;b&gt;USB-C-Breakout&lt;/b&gt; (5,1 kΩ CC, nur falls nötig)&lt;br&gt;optional: Poly-Fuse + Schalter" vertex="1">
+          <mxGeometry height="60" width="160" x="40" y="390" as="geometry" />
+        </mxCell>
+        <mxCell id="vert" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fontSize=11;fillColor=#ffe6cc;strokeColor=#d79b00;strokeWidth=2;" value="&lt;b&gt;5 V Verteilung&lt;/b&gt;&lt;br&gt;(Klemmen/Lochraster, + und GND)" vertex="1">
+          <mxGeometry height="60" width="160" x="40" y="480" as="geometry" />
+        </mxCell>
+        <mxCell id="bus" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fontSize=11;fillColor=#ffe6cc;strokeColor=#d79b00;strokeWidth=2;" value="" vertex="1">
+          <mxGeometry height="14" width="970" x="40" y="595" as="geometry" />
+        </mxCell>
+        <mxCell id="buslbl" parent="1" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=top;fontSize=10;align=right;" value="&lt;b&gt;5 V Schiene&lt;/b&gt; (GND gemeinsam, 470 µF Elko)" vertex="1">
+          <mxGeometry height="20" width="260" x="760" y="612" as="geometry" />
+        </mxCell>
+        <mxCell id="grp" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fontSize=11;fillColor=#f5f5f5;strokeColor=#666666;strokeWidth=2;dashed=1;verticalAlign=top;align=left;spacingLeft=8;fillColor=none;" value="&lt;b&gt;Sensoren&lt;/b&gt; (Versorgung 3,3 V vom ESP32)" vertex="1">
+          <mxGeometry height="160" width="720" x="300" y="80" as="geometry" />
+        </mxCell>
+        <mxCell id="s1" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fontSize=11;fillColor=#d5e8d4;strokeColor=#82b366;strokeWidth=2;" value="&lt;b&gt;BME280 oder AHT20&lt;/b&gt;&lt;br&gt;Lufttemperatur + Luftfeuchte&lt;br&gt;I²C (BME280 0x76, AHT20 0x38)" vertex="1">
+          <mxGeometry height="90" width="125" x="315" y="120" as="geometry" />
+        </mxCell>
+        <mxCell id="s2" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fontSize=11;fillColor=#d5e8d4;strokeColor=#82b366;strokeWidth=2;" value="&lt;b&gt;BH1750&lt;/b&gt; (optional)&lt;br&gt;Helligkeit (Lux)&lt;br&gt;I²C 0x23" vertex="1">
+          <mxGeometry height="90" width="125" x="455" y="120" as="geometry" />
+        </mxCell>
+        <mxCell id="s3" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fontSize=11;fillColor=#d5e8d4;strokeColor=#82b366;strokeWidth=2;" value="&lt;b&gt;Analoger TDS-Sensor + Sonde&lt;/b&gt;&lt;br&gt;Düngerkonzentration (TDS → EC)&lt;br&gt;Analog, ADC1: GPIO35" vertex="1">
+          <mxGeometry height="90" width="125" x="595" y="120" as="geometry" />
+        </mxCell>
+        <mxCell id="s4" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fontSize=11;fillColor=#d5e8d4;strokeColor=#82b366;strokeWidth=2;" value="&lt;b&gt;DS18B20&lt;/b&gt; (wasserdicht)&lt;br&gt;Wassertemperatur&lt;br&gt;1-Wire + 4,7 kΩ" vertex="1">
+          <mxGeometry height="90" width="125" x="735" y="120" as="geometry" />
+        </mxCell>
+        <mxCell id="s5" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fontSize=11;fillColor=#d5e8d4;strokeColor=#82b366;strokeWidth=2;dashed=1;" value="&lt;b&gt;Schwimmerschalter Tank&lt;/b&gt;&lt;br&gt;(Trockenlaufschutz, nur 0/100 %)&lt;br&gt;GPIO34&lt;br&gt;&lt;span style=&quot;font-size:9px&quot;&gt;+ externer Pull-up 10 kΩ&lt;/span&gt;" vertex="1">
+          <mxGeometry height="90" width="125" x="875" y="120" as="geometry" />
+        </mxCell>
+        <mxCell id="rail" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fontSize=9;fillColor=#dae8fc;strokeColor=#6c8ebf;strokeWidth=2;" value="&lt;span style=&quot;font-size:9px&quot;&gt;I²C-Bus: SDA GPIO21 · SCL GPIO22 · 3,3 V&lt;/span&gt;" vertex="1">
+          <mxGeometry height="24" width="340" x="350" y="250" as="geometry" />
+        </mxCell>
+        <mxCell id="esp" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fontSize=10;fillColor=#d5e8d4;strokeColor=#82b366;strokeWidth=2;fillColor=#d5e8d4;strokeWidth=3;" value="&lt;b style=&quot;font-size:14px&quot;&gt;ESP32 DevKit (WLAN + BLE)&lt;/b&gt;&lt;br&gt;Logik 3,3 V · Versorgung 5 V (VIN)&lt;br&gt;&lt;br&gt;I²C: GPIO21/22 · 1-Wire: GPIO4&lt;br&gt;Füllstand: GPIO34 · TDS (analog): GPIO35&lt;br&gt;Tauchpumpe (MOSFET 1): GPIO25&lt;br&gt;Dosierpumpe (MOSFET 2): GPIO26&lt;br&gt;SPI (SD, Entscheidung offen): GPIO5/18/19/23&lt;br&gt;&lt;br&gt;&lt;i&gt;Firmware: Regelung, Failsafe, Dosier-Limits (nach Laufzeit),&lt;br&gt;WLAN-/BLE-Provisioning, Bonjour,&lt;br&gt;REST + WebSocket (JSON), OTA,&lt;br&gt;Web-Dashboard (Fallback), Verlauf auf SD (offen)&lt;/i&gt;&lt;br&gt;&lt;span style=&quot;font-size:9px&quot;&gt;(Pinbelegung = Vorschlag)&lt;/span&gt;" vertex="1">
+          <mxGeometry height="240" width="250" x="520" y="310" as="geometry" />
+        </mxCell>
+        <mxCell id="mos" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fontSize=11;fillColor=#dae8fc;strokeColor=#6c8ebf;strokeWidth=2;" value="&lt;b&gt;MOSFET 1 (Tauchpumpe)&lt;/b&gt; Low-Side&lt;br&gt;+ Freilaufdiode · Gate-Pulldown 10 kΩ&lt;br&gt;nur EIN/AUS" vertex="1">
+          <mxGeometry height="70" width="170" x="300" y="650" as="geometry" />
+        </mxCell>
+        <mxCell id="tmc" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fontSize=11;fillColor=#dae8fc;strokeColor=#6c8ebf;strokeWidth=2;" value="&lt;b&gt;MOSFET 2 (Dosierpumpe)&lt;/b&gt; Low-Side&lt;br&gt;+ Freilaufdiode · Gate-Pulldown 10 kΩ&lt;br&gt;EIN/AUS, Menge über Laufzeit" vertex="1">
+          <mxGeometry height="70" width="190" x="600" y="650" as="geometry" />
+        </mxCell>
+        <mxCell id="tauch" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fontSize=11;fillColor=#ffe6cc;strokeColor=#d79b00;strokeWidth=2;" value="&lt;b&gt;Tauchpumpe&lt;/b&gt; (Umwälzung)&lt;br&gt;5 V DC Mini-Pumpe · EIN/AUS" vertex="1">
+          <mxGeometry height="70" width="170" x="300" y="790" as="geometry" />
+        </mxCell>
+        <mxCell id="dosi" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fontSize=11;fillColor=#ffe6cc;strokeColor=#d79b00;strokeWidth=2;" value="&lt;b&gt;Dosierpumpe&lt;/b&gt;&lt;br&gt;DC-Peristaltikpumpe 5–6 V&lt;br&gt;(einfacher DC-Motor, kein Stepper)&lt;br&gt;kalibriert in ml pro Sekunde" vertex="1">
+          <mxGeometry height="90" width="190" x="600" y="785" as="geometry" />
+        </mxCell>
+        <mxCell id="kanister" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fontSize=11;fillColor=#b1ddf0;strokeColor=#10739e;strokeWidth=2;" value="&lt;b&gt;Düngerkonzentrat-Behälter&lt;/b&gt;&lt;br&gt;(Ansaugschlauch)" vertex="1">
+          <mxGeometry height="70" width="150" x="860" y="795" as="geometry" />
+        </mxCell>
+        <mxCell id="tank" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fontSize=11;fillColor=#b1ddf0;strokeColor=#10739e;strokeWidth=2;" value="&lt;b&gt;Wassertank (Ø 160 mm)&amp;nbsp;&lt;/b&gt;enthält Tauchpumpe, DS18B20, TDS-Sonde, Dosierschlauch-Auslass · Steigleitung zum Hydroponik-Turm, Rücklauf in den Tank" vertex="1">
+          <mxGeometry height="60" width="760" x="260" y="930" as="geometry" />
+        </mxCell>
+        <mxCell id="iphone" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fontSize=11;fillColor=#dae8fc;strokeColor=#6c8ebf;strokeWidth=2;" value="&lt;b&gt;iPhone&lt;/b&gt; – native App (SwiftUI)&lt;br&gt;Live-Werte · Verläufe (Swift Charts)&lt;br&gt;Steuerung · findet ESP32 per Bonjour" vertex="1">
+          <mxGeometry height="90" width="170" x="1320" y="280" as="geometry" />
+        </mxCell>
+        <mxCell id="mac" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fontSize=11;fillColor=#dae8fc;strokeColor=#6c8ebf;strokeWidth=2;" value="&lt;b&gt;Mac&lt;/b&gt; – native App (gleicher Code)&lt;br&gt;SwiftUI Multiplatform&lt;br&gt;selbst gebaut (Xcode); App Store erst mit Developer-Konto" vertex="1">
+          <mxGeometry height="90" width="170" x="1320" y="540" as="geometry" />
+        </mxCell>
+        <mxCell id="rtc" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fontSize=11;fillColor=#d5e8d4;strokeColor=#82b366;strokeWidth=2;" value="&lt;b&gt;RTC DS3231&lt;/b&gt; (optional, ca. 0–3 €)&lt;br&gt;Zeit-Fallback (Normalfall: NTP)&lt;br&gt;I²C 0x68" vertex="1">
+          <mxGeometry height="60" width="150" x="300" y="295" as="geometry" />
+        </mxCell>
+        <mxCell id="sd" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fontSize=11;fillColor=#d5e8d4;strokeColor=#82b366;strokeWidth=2;" value="&lt;b&gt;microSD-Modul&lt;/b&gt; (SPI, 3,3 V-Typ)&lt;br&gt;Verlaufsdaten, Logs&lt;br&gt;&lt;i&gt;nicht in Budget-Liste: Entscheidung offen&lt;/i&gt;" vertex="1">
+          <mxGeometry height="60" width="150" x="300" y="376" as="geometry" />
+        </mxCell>
+        <mxCell id="router" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fontSize=11;fillColor=#e1d5e7;strokeColor=#9673a6;strokeWidth=2;" value="&lt;b&gt;Heimrouter des Kunden&lt;/b&gt;&lt;br&gt;WLAN 2,4 GHz (ESP32 hat kein 5 GHz)&lt;br&gt;DHCP + Internet (nur für Uhrzeit/Updates)" vertex="1">
+          <mxGeometry height="90" width="190" x="880" y="410" as="geometry" />
+        </mxCell>
+        <mxCell id="setup" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fontSize=11;fillColor=#e1d5e7;strokeColor=#9673a6;strokeWidth=2;dashed=1;" value="&lt;b&gt;Ersteinrichtung / Fallback&lt;/b&gt;&lt;br&gt;App führt durch: BLE-Provisioning (oder Hotspot „HYDRO-xxxx“)&lt;br&gt;Kunde wählt Heim-WLAN und gibt Passwort ein (einmalig)" vertex="1">
+          <mxGeometry height="110" width="230" x="1100" y="400" as="geometry" />
+        </mxCell>
+        <mxCell id="legend" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fontSize=11;fillColor=#fffbe6;strokeColor=#999999;strokeWidth=2;align=left;spacingLeft=8;verticalAlign=top;" value="&lt;b&gt;Legende&lt;/b&gt;&lt;br&gt;&lt;font color=&quot;#b85450&quot;&gt;■&lt;/font&gt; 230 V AC&lt;br&gt;&lt;font color=&quot;#d79b00&quot;&gt;■&lt;/font&gt; 5 V DC Pumpenzweig (Last)&lt;br&gt;&lt;font color=&quot;#d6b656&quot;&gt;■&lt;/font&gt; 5 V DC Versorgung ESP32&lt;br&gt;&lt;font color=&quot;#82b366&quot;&gt;■&lt;/font&gt; 3,3 V Logik / Sensoren&lt;br&gt;&lt;font color=&quot;#6c8ebf&quot;&gt;■&lt;/font&gt; Signal / Treiber / Frontend&lt;br&gt;&lt;font color=&quot;#9673a6&quot;&gt;■&lt;/font&gt; WLAN / Netzwerk&lt;br&gt;&lt;font color=&quot;#10739e&quot;&gt;■&lt;/font&gt; Wasser / Dünger (hydraulisch)&lt;br&gt;gestrichelt = Empfehlung" vertex="1">
+          <mxGeometry height="170" width="200" x="40" y="660" as="geometry" />
+        </mxCell>
+        <mxCell id="notes" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fontSize=11;fillColor=#fffbe6;strokeColor=#999999;strokeWidth=2;align=left;spacingLeft=8;verticalAlign=top;" value="&lt;b&gt;Produkt-Anforderungen / noch fehlend&lt;/b&gt;&lt;br&gt;• App: SwiftUI-Multiplatform (iPhone + Mac). Lokales Netz: Info.plist-Rechte (Local Network, Bonjour); lokales HTTP/WS braucht ATS-Ausnahme oder TLS&lt;br&gt;• Ersteinrichtung in der App per BLE-Provisioning (kein Hotspot-Wechsel nötig)&lt;br&gt;• Nur 2,4 GHz-WLAN erwähnen&lt;br&gt;• Android-Käufer: Web-Dashboard des ESP32 als Fallback behalten&lt;br&gt;• Sicherheit: Geräte-Kopplung/PIN, keine Standardpasswörter, signierte OTA&lt;br&gt;• Fernzugriff von außen = spätere Option (Cloud-Relay + Push)&lt;br&gt;• Fallback: WLAN weg → Pumpe AN, Dosierung AUS, Max-Dosis/h&lt;br&gt;• Füllstand Tank (Schwimmer) vorhanden; Dünger-Füllstand, pH, EC-Isolator und IP-Gehäuse entfallen im Budget (Gehäuse = 3D-Druck, spritzwassergeschützt auslegen)&lt;br&gt;• Verkauf: CE/Funk, CE-Netzteil, Haftung → fachlich prüfen lassen; App Store braucht Apple-Developer-Konto&lt;br&gt;• Annahme: Tauchpumpe = Umwälzpumpe" vertex="1">
+          <mxGeometry height="340" width="420" x="1070" y="660" as="geometry" />
+        </mxCell>
+        <mxCell id="e1" edge="1" parent="1" source="schuko" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;fontSize=10;strokeWidth=2;strokeColor=#b85450;endArrow=classic;labelBackgroundColor=#ffffff;" target="kabel" value="230 V AC">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e2" edge="1" parent="1" source="kabel" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;fontSize=10;strokeWidth=2;strokeColor=#b85450;endArrow=classic;labelBackgroundColor=#ffffff;" target="netzteil" value="230 V AC">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e3" edge="1" parent="1" source="netzteil" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;fontSize=10;strokeWidth=2;strokeColor=#d79b00;endArrow=classic;labelBackgroundColor=#ffffff;" target="sich" value="5 V DC">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e4" edge="1" parent="1" source="sich" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;fontSize=10;strokeWidth=2;strokeColor=#d79b00;endArrow=classic;labelBackgroundColor=#ffffff;" target="vert" value="5 V">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e5" edge="1" parent="1" source="vert" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;fontSize=10;strokeWidth=2;strokeColor=#d79b00;endArrow=classic;entryX=0.124;entryY=0;entryDx=0;entryDy=0;labelBackgroundColor=#ffffff;" target="bus" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e6" edge="1" parent="1" source="bus" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;fontSize=10;strokeWidth=2;strokeColor=#d79b00;endArrow=classic;exitX=0.304;exitY=0;exitDx=0;exitDy=0;labelBackgroundColor=#ffffff;" target="esp" value="5 V (VIN)">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ek_s1" edge="1" parent="1" source="s1" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;fontSize=10;strokeWidth=2;strokeColor=#6c8ebf;endArrow=classic;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.079;entryY=0;entryDx=0;entryDy=0;labelBackgroundColor=#ffffff;" target="rail" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ek_s2" edge="1" parent="1" source="s2" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;fontSize=10;strokeWidth=2;strokeColor=#6c8ebf;endArrow=classic;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.491;entryY=0;entryDx=0;entryDy=0;labelBackgroundColor=#ffffff;" target="rail" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ek_s3" edge="1" parent="1" source="s3" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;fontSize=10;strokeWidth=2;strokeColor=#6c8ebf;endArrow=classic;dashed=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=1;entryY=0.4;entryDx=0;entryDy=0;labelBackgroundColor=#ffffff;" target="esp" value="Analog (ADC1)">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ek_rail" edge="1" parent="1" source="rail" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;fontSize=10;strokeWidth=2;strokeColor=#6c8ebf;endArrow=classic;exitX=0.69;exitY=1;exitDx=0;exitDy=0;entryX=0.26;entryY=0;entryDx=0;entryDy=0;labelBackgroundColor=#ffffff;" target="esp" value="I²C">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ek_s4" edge="1" parent="1" source="s4" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;fontSize=10;strokeWidth=2;strokeColor=#6c8ebf;endArrow=classic;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=1;entryY=0.1;entryDx=0;entryDy=0;labelBackgroundColor=#ffffff;" target="esp" value="1-Wire">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ek_s5" edge="1" parent="1" source="s5" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;fontSize=10;strokeWidth=2;strokeColor=#6c8ebf;endArrow=classic;dashed=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=1;entryY=0.2;entryDx=0;entryDy=0;labelBackgroundColor=#ffffff;" target="esp" value="Digital (Schalter)">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="a1" edge="1" parent="1" source="esp" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;fontSize=10;strokeWidth=2;strokeColor=#6c8ebf;endArrow=classic;exitX=0.138;exitY=1;exitDx=0;exitDy=0;entryX=0.7;entryY=0;entryDx=0;entryDy=0;labelBackgroundColor=#ffffff;" target="mos" value="GPIO25">
+          <mxGeometry relative="1" x="-0.9" as="geometry">
+            <Array as="points">
+              <mxPoint x="554" y="628" />
+              <mxPoint x="419" y="628" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="a2" edge="1" parent="1" source="esp" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;fontSize=10;strokeWidth=2;strokeColor=#6c8ebf;endArrow=classic;exitX=0.7;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;labelBackgroundColor=#ffffff;" target="tmc" value="GPIO26 (Gate)">
+          <mxGeometry relative="1" x="-0.8" as="geometry" />
+        </mxCell>
+        <mxCell id="a3" edge="1" parent="1" source="bus" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;fontSize=10;strokeWidth=2;strokeColor=#d79b00;endArrow=classic;exitX=0.303;exitY=1;exitDx=0;exitDy=0;entryX=0.2;entryY=0;entryDx=0;entryDy=0;labelBackgroundColor=#ffffff;" target="mos" value="5 V">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="a4" edge="1" parent="1" source="bus" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;fontSize=10;strokeWidth=2;strokeColor=#d79b00;endArrow=classic;exitX=0.616;exitY=1;exitDx=0;exitDy=0;entryX=0.2;entryY=0;entryDx=0;entryDy=0;labelBackgroundColor=#ffffff;" target="tmc" value="5 V">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="a5" edge="1" parent="1" source="mos" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;fontSize=10;strokeWidth=2;strokeColor=#d79b00;endArrow=classic;labelBackgroundColor=#ffffff;" target="tauch" value="5 V geschaltet">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="a6" edge="1" parent="1" source="tmc" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;fontSize=10;strokeWidth=2;strokeColor=#d79b00;endArrow=classic;labelBackgroundColor=#ffffff;" target="dosi" value="5 V geschaltet">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="h1" edge="1" parent="1" source="kanister" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;fontSize=10;strokeWidth=2;strokeColor=#10739e;endArrow=classic;dashed=1;labelBackgroundColor=#ffffff;" target="dosi" value="Dünger">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="h2" edge="1" parent="1" source="dosi" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;fontSize=10;strokeWidth=2;strokeColor=#10739e;endArrow=classic;dashed=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.65;entryY=0;entryDx=0;entryDy=0;labelBackgroundColor=#ffffff;" target="tank" value="Auslass im Tank">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="h3" edge="1" parent="1" source="tauch" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;fontSize=10;strokeWidth=2;strokeColor=#10739e;endArrow=classic;dashed=1;labelBackgroundColor=#ffffff;" target="tank" value="taucht ein · Steigleitung zum Turm">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="r1" edge="1" parent="1" source="rtc" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;fontSize=10;strokeWidth=2;strokeColor=#6c8ebf;endArrow=classic;exitX=0.5;exitY=0;exitDx=0;exitDy=0;entryX=0.07;entryY=1;entryDx=0;entryDy=0;labelBackgroundColor=#ffffff;" target="rail" value="I²C 0x68">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="sd1" edge="1" parent="1" source="sd" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;fontSize=10;strokeWidth=2;strokeColor=#6c8ebf;endArrow=classic;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.4;entryDx=0;entryDy=0;labelBackgroundColor=#ffffff;" target="esp" value="SPI">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n1" edge="1" parent="1" source="esp" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;fontSize=10;strokeWidth=2;strokeColor=#9673a6;endArrow=classic;startArrow=classic;exitX=1;exitY=0.6;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;labelBackgroundColor=#ffffff;" target="router" value="WLAN">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n2" edge="1" parent="1" source="router" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;fontSize=10;strokeWidth=2;strokeColor=#9673a6;endArrow=classic;startArrow=classic;exitX=0.5;exitY=0;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;labelBackgroundColor=#ffffff;" target="iphone" value="Heimnetz (lokal)">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n3" edge="1" parent="1" source="router" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;fontSize=10;strokeWidth=2;strokeColor=#9673a6;endArrow=classic;startArrow=classic;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;labelBackgroundColor=#ffffff;" target="mac" value="Heimnetz (lokal)">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n4" edge="1" parent="1" source="setup" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;fontSize=10;strokeWidth=2;strokeColor=#9673a6;endArrow=classic;dashed=1;labelBackgroundColor=#ffffff;" target="router" value="1× WLAN-Daten">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

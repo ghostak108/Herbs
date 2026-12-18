@@ -1,0 +1,1 @@
+{ "type": "event", "seq": 4, "data": { "type": "settings_changed", "t_utc": "2026-12-14T10:05:00Z", "data": { "settings_rev": 8 } } }

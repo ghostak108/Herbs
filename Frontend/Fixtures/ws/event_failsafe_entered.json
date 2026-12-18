@@ -1,0 +1,1 @@
+{ "type": "event", "seq": 5, "data": { "type": "failsafe_entered", "t_utc": "2026-12-14T10:06:00Z", "data": {} } }

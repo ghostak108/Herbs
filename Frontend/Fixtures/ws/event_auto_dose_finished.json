@@ -1,0 +1,1 @@
+{"type": "event", "seq": 6, "data": {"type": "auto_dose_finished", "t_utc": "2026-12-14T10:15:10Z", "data": {"job_id": "d-0044", "dosed_ml": 1.0, "ec_mS_cm": 1.31, "aborted": false}}}

@@ -1,0 +1,145 @@
+import Foundation
+
+/// Wartezeiten vor dem nächsten Verbindungsversuch: 1 s, 2 s, 4 s, 8 s, 16 s, dann höchstens 30 s
+/// (API.md Abschnitt 7). Nach einer erfolgreichen Verbindung (`hello` empfangen) beginnt es von vorn.
+nonisolated struct ReconnectPolicy: Sendable, Equatable {
+    static let delays: [Double] = [1, 2, 4, 8, 16, 30]
+    private(set) var attempt = 0
+
+    mutating func nextDelay() -> Double {
+        let delay = Self.delays[min(attempt, Self.delays.count - 1)]
+        attempt += 1
+        return delay
+    }
+
+    mutating func reset() { attempt = 0 }
+}
+
+/// Zeitpunkt der letzten Nachricht (von mehreren Tasks gelesen und geschrieben).
+private nonisolated final class LiveStamp: @unchecked Sendable {
+    private let lock = NSLock()
+    private var last = Date()
+    private var hello = false
+
+    func touch() { lock.lock(); last = Date(); lock.unlock() }
+    func markHello() { lock.lock(); hello = true; lock.unlock() }
+    var lastReceived: Date { lock.lock(); defer { lock.unlock() }; return last }
+    var sawHello: Bool { lock.lock(); defer { lock.unlock() }; return hello }
+}
+
+nonisolated enum LiveError: Error { case silent, incompatible }
+
+/// WebSocket-Live-Kanal mit Wiederverbindung (API.md Abschnitt 7).
+///
+/// - Kommt `timeout` lang keine Nachricht (Gerät sendet alle 2 s einen `state`), gilt die Verbindung als tot.
+/// - Alle `pingInterval` sendet die App ein `ping`, damit WLAN-Verbindungen nicht einschlafen.
+/// - Nach einem Abbruch wartet `ReconnectPolicy`; die App fällt währenddessen auf REST zurück (`AppState`).
+nonisolated struct LiveConnection: Sendable {
+    struct Timing: Sendable {
+        var pingInterval: Double
+        var timeout: Double
+        /// Skaliert die Wartezeiten der `ReconnectPolicy` (Tests: kleiner 1).
+        var delayScale: Double = 1
+        static let standard = Timing(pingInterval: 5, timeout: 10)
+    }
+
+    let endpoint: DeviceEndpoint
+    let tokenProvider: @Sendable () -> String?
+    var timing: Timing = .standard
+
+    /// Endet erst, wenn der Konsument abbricht.
+    func updates() -> AsyncStream<LiveUpdate> {
+        AsyncStream { continuation in
+            let task = Task { await run(continuation) }
+            continuation.onTermination = { _ in task.cancel() }
+        }
+    }
+
+    private func run(_ continuation: AsyncStream<LiveUpdate>.Continuation) async {
+        var policy = ReconnectPolicy()
+        while !Task.isCancelled {
+            let hadHello = await connectOnce(continuation)
+            if Task.isCancelled { break }
+            if hadHello {
+                policy.reset()
+                continuation.yield(.disconnected)
+            }
+            try? await Task.sleep(for: .seconds(policy.nextDelay() * timing.delayScale))
+        }
+        continuation.finish()
+    }
+
+    /// Eine Verbindung bis zu ihrem Ende. Rückgabe: `hello` wurde empfangen (Verbindung stand wirklich).
+    private func connectOnce(_ continuation: AsyncStream<LiveUpdate>.Continuation) async -> Bool {
+        var request = URLRequest(url: endpoint.webSocketURL)
+        if let token = tokenProvider() {
+            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        }
+        let session = URLSession(configuration: .ephemeral)
+        defer { session.invalidateAndCancel() }
+        let socket = session.webSocketTask(with: request)
+        socket.resume()
+        let stamp = LiveStamp()
+        let timing = timing
+
+        do {
+            try await withThrowingTaskGroup(of: Void.self) { group in
+                group.addTask { try await Self.receiveLoop(socket, stamp, continuation) }
+                group.addTask { try await Self.pingLoop(socket, timing.pingInterval) }
+                group.addTask { try await Self.watchdog(stamp, timing.timeout) }
+                // Die erste Aufgabe, die endet oder scheitert, beendet die Verbindung.
+                _ = try await group.next()
+                group.cancelAll()
+            }
+        } catch {}
+        socket.cancel(with: .goingAway, reason: nil)
+        return stamp.sawHello
+    }
+
+    private static func receiveLoop(_ socket: URLSessionWebSocketTask, _ stamp: LiveStamp,
+                                    _ continuation: AsyncStream<LiveUpdate>.Continuation) async throws {
+        while true {
+            // `receive()` reagiert nicht auf Task-Abbruch: Socket schließen, damit der Aufruf zurückkehrt.
+            let message = try await withTaskCancellationHandler {
+                try await socket.receive()
+            } onCancel: {
+                socket.cancel(with: .goingAway, reason: nil)
+            }
+            stamp.touch()
+            let data: Data
+            switch message {
+            case .string(let text): data = Data(text.utf8)
+            case .data(let raw): data = raw
+            @unknown default: continue
+            }
+            // Nicht lesbare Nachrichten ignorieren, nie abstürzen (API.md Abschnitt 1).
+            guard let decoded = try? APICoding.decoder().decode(WSMessage.self, from: data) else { continue }
+            switch decoded.payload {
+            case .hello(let hello):
+                guard hello.apiVersion == DeviceInfo.supportedApiVersion else { throw LiveError.incompatible }
+                stamp.markHello()
+                continuation.yield(.connected(hello))
+            case .state(let state): continuation.yield(.state(state))
+            case .event(let event): continuation.yield(.event(event))
+            case .ping, .pong, .unknown: break
+            }
+        }
+    }
+
+    private static func pingLoop(_ socket: URLSessionWebSocketTask, _ interval: Double) async throws {
+        var seq = 0
+        while true {
+            try await Task.sleep(for: .seconds(interval))
+            seq += 1
+            let data = try APICoding.encoder().encode(WSMessage(seq: seq, payload: .ping))
+            try await socket.send(.string(String(decoding: data, as: UTF8.self)))
+        }
+    }
+
+    private static func watchdog(_ stamp: LiveStamp, _ timeout: Double) async throws {
+        while true {
+            try await Task.sleep(for: .milliseconds(250))
+            if Date().timeIntervalSince(stamp.lastReceived) > timeout { throw LiveError.silent }
+        }
+    }
+}

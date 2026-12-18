@@ -1,0 +1,37 @@
+{
+  "time_utc": "1970-01-01T00:00:12Z",
+  "time_source": "none",
+  "time_valid": false,
+  "uptime_s": 12,
+  "measurements": {
+    "air_temp_C": null,
+    "air_humidity_pct": 48.0,
+    "lux": 0,
+    "water_temp_C": 19.5,
+    "ec_mS_cm": null,
+    "ph": null,
+    "level_pct": 0,
+    "future_field_x": 1
+  },
+  "sensor_status": {
+    "air_temp_C": "error",
+    "air_humidity_pct": "ok",
+    "lux": "stale",
+    "water_temp_C": "ok",
+    "ec_mS_cm": "missing",
+    "ph": "not_installed",
+    "level_pct": "ok",
+    "future_metric": "ok"
+  },
+  "actuators": {
+    "circulation": { "on": true, "mode": "failsafe", "reason": "failsafe", "since_utc": "1970-01-01T00:00:05Z" },
+    "dosing": { "state": "blocked", "job_id": "d-0042", "remaining_ml": 0, "dosed_last_hour_ml": 15.0, "dosed_today_ml": 15.0, "calibrated": true }
+  },
+  "alarms": [
+    { "code": "failsafe_active", "severity": "critical", "since_utc": "1970-01-01T00:00:05Z" },
+    { "code": "level_empty", "severity": "critical", "since_utc": "1970-01-01T00:00:06Z", "value": 0, "limit": 20 },
+    { "code": "something_new_in_v1_5", "severity": "alert", "since_utc": "1970-01-01T00:00:07Z" }
+  ],
+  "device": { "wifi_rssi_dBm": -82, "ip": "192.168.1.42", "sd_ok": false, "sd_free_MB": 0, "heap_free_kB": 98, "new_device_field": true },
+  "new_top_level_field": "wird ignoriert"
+}

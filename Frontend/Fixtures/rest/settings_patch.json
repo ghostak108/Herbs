@@ -1,0 +1,5 @@
+{
+  "settings_rev": 7,
+  "device_name": "Hydro Küche",
+  "thresholds": { "water_temp_C": { "max": 25 } }
+}

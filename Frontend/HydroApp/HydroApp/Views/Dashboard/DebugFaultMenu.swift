@@ -1,0 +1,93 @@
+#if DEBUG
+import SwiftUI
+
+/// Nur in Debug-Builds: löst Fehlerzustände des `MockDeviceClient` aus, um das Dashboard zu prüfen.
+/// Greift per Typprüfung auf den Mock zu; mit dem echten Gerät (Phase 7) erscheint das Menü nicht.
+struct DebugFaultMenu: View {
+    @Environment(AppState.self) private var app
+    @State private var active: Set<MockFault> = []
+    @State private var tightWaterLimit = false
+    @State private var forcedBlock: AutoDosingBlockReason?
+
+    private let faults: [(String, MockFault)] = [
+        ("Tank leer", .tankEmpty),
+        ("Dosierlimit erreicht", .dosingLimitReached),
+        ("Einstellungen: rev_conflict (einmalig)", .revConflict),
+        ("Live-Kanal getrennt", .liveDisconnected),
+        ("REST-Timeout", .timeout),
+        ("Sensorfehler Wassertemp.", .sensorError(.waterTempC)),
+        ("Sensorfehler Füllstand", .sensorError(.levelPct)),
+        ("Sensorfehler EC", .sensorError(.ecMsCm)),
+        ("EC-Wert veraltet", .staleSensor(.ecMsCm)),
+        ("pH außerhalb der Grenzen", .phOutOfRange),
+        ("Kritischer Alarm", .criticalAlarm),
+    ]
+
+    var body: some View {
+        if let mock = app.client as? MockDeviceClient {
+            Menu {
+                Button("Sperrgründe durchlaufen (je 5 s)") {
+                    Task {
+                        for reason in AutoDosingBlockReason.allCases where reason != .unknown {
+                            forcedBlock = reason
+                            await mock.setFault(.forcedBlock(reason), enabled: true)
+                            try? await Task.sleep(for: .seconds(5))
+                            await mock.setFault(.forcedBlock(reason), enabled: false)
+                        }
+                        forcedBlock = nil
+                    }
+                }
+                ForEach(faults, id: \.0) { title, fault in
+                    Toggle(title, isOn: Binding(
+                        get: { active.contains(fault) },
+                        set: { on in
+                            if on { active.insert(fault) } else { active.remove(fault) }
+                            Task { await mock.setFault(fault, enabled: on) }
+                        }))
+                }
+                Picker("Düngesperre erzwingen", selection: Binding(
+                    get: { forcedBlock },
+                    set: { new in
+                        let old = forcedBlock
+                        forcedBlock = new
+                        Task {
+                            if let old { await mock.setFault(.forcedBlock(old), enabled: false) }
+                            if let new { await mock.setFault(.forcedBlock(new), enabled: true) }
+                        }
+                    })) {
+                    Text("keine").tag(AutoDosingBlockReason?.none)
+                    ForEach(AutoDosingBlockReason.allCases.filter { $0 != .unknown }, id: \.self) { reason in
+                        Text(reason.rawValue).tag(AutoDosingBlockReason?.some(reason))
+                    }
+                }
+                Toggle("Grenze Wassertemp. < Istwert", isOn: Binding(
+                    get: { tightWaterLimit },
+                    set: { on in
+                        tightWaterLimit = on
+                        Task { await setWaterLimit(on ? 20 : 26, mock: mock) }
+                    }))
+                Button("Alle zurücksetzen", role: .destructive) {
+                    active.removeAll()
+                    forcedBlock = nil
+                    Task { await mock.clearFaults() }
+                    if tightWaterLimit {
+                        tightWaterLimit = false
+                        Task { await setWaterLimit(26, mock: mock) }
+                    }
+                }
+            } label: {
+                Label("Mock-Fehler", systemImage: "ladybug")
+            }
+        }
+    }
+
+    /// Ändert `thresholds.water_temp_C.max` im Mock (Merge-Patch) und lädt die Einstellungen neu.
+    private func setWaterLimit(_ max: Double, mock: MockDeviceClient) async {
+        guard let rev = app.settings?.settingsRev else { return }
+        var patch = SettingsPatch(settingsRev: rev)
+        patch.setThreshold(.waterTempC, max: .set(max))
+        _ = try? await mock.updateSettings(patch)
+        await app.reloadSettings()
+    }
+}
+#endif

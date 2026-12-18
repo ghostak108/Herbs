@@ -1,0 +1,135 @@
+import Foundation
+import Network
+
+/// Ein Gerät, das auf `GET /info` geantwortet hat.
+nonisolated struct FoundDevice: Sendable, Equatable, Identifiable {
+    let endpoint: DeviceEndpoint
+    let info: DeviceInfo
+    var id: String { info.deviceId }
+}
+
+nonisolated struct DiscoveryResult: Sendable {
+    var devices: [FoundDevice]
+    /// Hinweis für den Nutzer, wenn nichts gefunden wurde und der Grund bekannt ist.
+    var hint: String?
+}
+
+/// Bonjour-Suche (`_http._tcp`, API.md Abschnitt 1).
+///
+/// Im Netz melden sich viele Geräte als `_http._tcp` (Drucker, Router). Deshalb gilt ein Treffer erst, wenn
+/// `GET /api/v1/info` ein gültiges `DeviceInfo` liefert. Die Adresse wird per `NWConnection` zu einer IPv4
+/// aufgelöst und nicht über `hydro.local`, weil der Namensdienst im Netz blockiert sein kann, Bonjour-Browsing
+/// aber trotzdem geht (oder umgekehrt).
+nonisolated enum DeviceDiscovery {
+    /// Sucht `timeout` Sekunden lang und prüft alle Treffer.
+    static func discover(timeout: TimeInterval = 4) async -> DiscoveryResult {
+        let box = BrowseBox()
+        let browser = NWBrowser(for: .bonjour(type: "_http._tcp", domain: nil), using: .tcp)
+        browser.stateUpdateHandler = { state in
+            switch state {
+            case .waiting, .failed: box.setBlocked(true)
+            case .ready: box.setBlocked(false)
+            default: break
+            }
+        }
+        browser.browseResultsChangedHandler = { results, _ in box.setResults(results) }
+        browser.start(queue: .global(qos: .userInitiated))
+        try? await Task.sleep(for: .seconds(timeout))
+        browser.cancel()
+
+        let services = box.results
+        var found: [FoundDevice] = []
+        await withTaskGroup(of: FoundDevice?.self) { group in
+            for service in services {
+                group.addTask {
+                    guard let endpoint = await resolve(service.endpoint) else { return nil }
+                    return await probe(endpoint)
+                }
+            }
+            for await device in group { if let device { found.append(device) } }
+        }
+
+        // Ein Gerät kann über mehrere Dienste erscheinen: je `device_id` nur einmal.
+        var unique: [String: FoundDevice] = [:]
+        for device in found { unique[device.id] = device }
+        let devices = unique.values.sorted { $0.info.deviceName < $1.info.deviceName }
+
+        var hint: String?
+        if devices.isEmpty && box.blocked {
+            hint = "Bonjour ist nicht erreichbar. Prüfe, ob die App auf das lokale Netzwerk zugreifen darf, oder trage die Adresse manuell ein."
+        }
+        return DiscoveryResult(devices: devices, hint: hint)
+    }
+
+    /// `GET /info` (kurze Wartezeit). `nil`, wenn dort kein Hydro-Gerät antwortet.
+    static func probe(_ endpoint: DeviceEndpoint, timeout: TimeInterval = 3) async -> FoundDevice? {
+        let client = ESP32Client(endpoint: endpoint, requestTimeout: timeout)
+        guard let info = try? await client.info() else { return nil }
+        return FoundDevice(endpoint: endpoint, info: info)
+    }
+
+    /// Löst einen Bonjour-Dienst zu IPv4 und Port auf.
+    static func resolve(_ service: NWEndpoint, timeout: TimeInterval = 5) async -> DeviceEndpoint? {
+        let parameters = NWParameters.tcp
+        if let ip = parameters.defaultProtocolStack.internetProtocol as? NWProtocolIP.Options {
+            ip.version = .v4
+        }
+        let connection = NWConnection(to: service, using: parameters)
+        let once = Once()
+        return await withCheckedContinuation { (continuation: CheckedContinuation<DeviceEndpoint?, Never>) in
+            @Sendable func finish(_ value: DeviceEndpoint?) {
+                if once.first() {
+                    connection.cancel()
+                    continuation.resume(returning: value)
+                }
+            }
+            connection.stateUpdateHandler = { state in
+                switch state {
+                case .ready:
+                    if case let .hostPort(host, port)? = connection.currentPath?.remoteEndpoint,
+                       let address = Self.hostString(host) {
+                        finish(DeviceEndpoint(host: address, port: Int(port.rawValue)))
+                    } else {
+                        finish(nil)
+                    }
+                case .failed: finish(nil)
+                default: break // `.waiting` kann die Rückfrage zum lokalen Netzwerk sein: bis zum Timeout warten
+                }
+            }
+            connection.start(queue: .global(qos: .userInitiated))
+            DispatchQueue.global().asyncAfter(deadline: .now() + timeout) { finish(nil) }
+        }
+    }
+
+    /// Nur IPv4 oder Name; ein Zonenanhang (`%en0`) wird abgeschnitten.
+    private static func hostString(_ host: NWEndpoint.Host) -> String? {
+        switch host {
+        case .ipv4(let address): return "\(address)".split(separator: "%").first.map(String.init)
+        case .name(let name, _): return name
+        default: return nil
+        }
+    }
+}
+
+private nonisolated final class BrowseBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var found: Set<NWBrowser.Result> = []
+    private var isBlocked = false
+
+    func setResults(_ value: Set<NWBrowser.Result>) { lock.lock(); found = value; lock.unlock() }
+    func setBlocked(_ value: Bool) { lock.lock(); isBlocked = value; lock.unlock() }
+    var results: Set<NWBrowser.Result> { lock.lock(); defer { lock.unlock() }; return found }
+    var blocked: Bool { lock.lock(); defer { lock.unlock() }; return isBlocked }
+}
+
+/// Stellt sicher, dass eine Fortsetzung nur einmal läuft.
+private nonisolated final class Once: @unchecked Sendable {
+    private let lock = NSLock()
+    private var done = false
+    func first() -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        if done { return false }
+        done = true
+        return true
+    }
+}

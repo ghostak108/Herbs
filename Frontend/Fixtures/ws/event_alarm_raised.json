@@ -1,0 +1,1 @@
+{ "type": "event", "seq": 2, "data": { "type": "alarm_raised", "t_utc": "2026-12-14T09:50:00Z", "data": { "code": "water_temp_C_high", "severity": "warning", "value": 26.4, "limit": 26.0 } } }

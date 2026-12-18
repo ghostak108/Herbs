@@ -1,0 +1,7 @@
+{
+  "error": {
+    "code": "volume_out_of_range",
+    "message": "Menge muss zwischen 0,1 und 5 ml liegen.",
+    "details": { "field": "volume_ml", "min": 0.1, "max": 5 }
+  }
+}
