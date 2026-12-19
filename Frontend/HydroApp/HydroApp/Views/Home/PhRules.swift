@@ -53,9 +53,9 @@ nonisolated enum PhRules {
     /// Kurzer Erklärsatz unter der Skala (Klartext, keine Handlungsanweisung: die steht im Hinweis der Karte).
     static func caption(_ verdict: Verdict) -> String {
         switch verdict {
-        case .inRange: "Der Marker liegt im grünen Bereich: Der Säuregrad passt."
-        case .tooAcidic: "Der Marker liegt links vom grünen Bereich: Das Wasser ist zu sauer."
-        case .tooBasic: "Der Marker liegt rechts vom grünen Bereich: Das Wasser ist zu basisch."
+        case .inRange: "Der Säuregrad passt."
+        case .tooAcidic: "Das Wasser ist zu sauer."
+        case .tooBasic: "Das Wasser ist zu basisch."
         case .noRange: "Links ist das Wasser sauer, rechts basisch."
         }
     }

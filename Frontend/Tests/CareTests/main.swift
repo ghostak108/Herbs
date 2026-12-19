@@ -46,13 +46,13 @@ func run() async {
     }
     check(CareRules.waterActions(for: .auto) == WaterActions(primary: .on, more: [.off]), "Zeitplanbetrieb: Hauptknopf „Dauerhaft an“")
     check(CareRules.waterActions(for: .on).primary == .auto && CareRules.waterActions(for: .off).primary == .auto, "Handbetrieb: Hauptknopf „Zurück zum Zeitplan“")
-    var shifted = ScheduleTemplate.daytime.schedules(); shifted[0].startLocal = "07:00"
+    var shifted = ScheduleTemplate.always.schedules(); shifted[0].startLocal = "07:00"
     check(ScheduleTemplate.matching(shifted) == nil, "eigene Zeit: keine Vorlage")
-    var off = ScheduleTemplate.daytime.schedules(); off[0].enabled = false
+    var off = ScheduleTemplate.always.schedules(); off[0].enabled = false
     check(ScheduleTemplate.matching(off) == nil, "abgeschaltete Zeile: keine Vorlage")
-    var partial = ScheduleTemplate.daytime.schedules(); partial[0].days = [.mon, .tue]
+    var partial = ScheduleTemplate.always.schedules(); partial[0].days = [.mon, .tue]
     check(ScheduleTemplate.matching(partial) == nil, "nur einige Wochentage: keine Vorlage")
-    check(ScheduleTemplate.matching(ScheduleTemplate.daytime.schedules() + ScheduleTemplate.night.schedules()) == nil, "zwei Zeilen: keine Vorlage")
+    check(ScheduleTemplate.matching(ScheduleTemplate.always.schedules() + ScheduleTemplate.night.schedules()) == nil, "zwei Zeilen: keine Vorlage")
     let patchData = try! APICoding.encoder().encode({ () -> SettingsPatch in
         var p = SettingsPatch(settingsRev: 7)
         try! p.replaceCirculationSchedules(ScheduleTemplate.night.schedules())
@@ -188,7 +188,7 @@ func run() async {
     check(phase(overnight, at(0, 21, 59)) == .outside, "Mitternachtsfenster: Montag vor Beginn")
     overnight.enabled = false
     check(phase(overnight, at(0, 22, 0)) == .outside, "abgeschaltete Zeile")
-    let plain = ScheduleTemplate.daytime.schedules()[0]
+    var plain = ScheduleTemplate.gentle.schedules()[0]; plain.cycle = nil
     check(plain.cycle == nil && phase(plain, at(0, 12, 0)) == .running(secondsLeft: 36_000), "ohne cycle: Dauerbetrieb im Fenster (wie v1)")
     check(phase(plain, at(0, 22, 0)) == .outside, "ohne cycle: Fensterende")
     let zeroCycle = CirculationSchedule(id: "z", enabled: true, days: Weekday.week, startLocal: "06:00", endLocal: "07:00", cycle: CirculationCycle(onS: 0, offS: 0))
@@ -216,7 +216,7 @@ func run() async {
     check(Set(ScheduleTemplate.allCases.map(\.title)).count == ScheduleTemplate.allCases.count, "Vorlagentitel eindeutig")
     check(ScheduleTemplate.withBreaks.allSatisfy { $0.cycle != nil } && ScheduleTemplate.withoutBreaks.allSatisfy { $0.cycle == nil }, "Gruppen = mit/ohne cycle")
     var gentleNoCycle = ScheduleTemplate.gentle.schedules(); gentleNoCycle[0].cycle = nil
-    check(ScheduleTemplate.matching(gentleNoCycle) == .daytime, "gleiches Fenster ohne cycle = Dauerlauf, nicht „Sparsam“")
+    check(ScheduleTemplate.matching(gentleNoCycle) == nil, "gleiches Fenster ohne cycle ist keine Vorlage und nicht „Sparsam“")
     var odd = ScheduleTemplate.hot.schedules(); odd[0].cycle = CirculationCycle(onS: 600, offS: 2700)
     check(ScheduleTemplate.matching(odd) == nil, "eigener Zyklus: keine Vorlage")
     check(ScheduleTemplate.recommended == .normal, "empfohlene Vorlage")
@@ -288,8 +288,8 @@ func run() async {
     check(app.settings?.schedules.dosing == base.schedules.dosing, "Dosierzeitpläne unberührt")
 
     await mock.setFault(.revConflict, enabled: true)
-    await model.applyTemplate(.daytime)
-    check(model.feedback?.kind == .success && ScheduleTemplate.matching(app.settings?.schedules.circulation ?? []) == .daytime,
+    await model.applyTemplate(.always)
+    check(model.feedback?.kind == .success && ScheduleTemplate.matching(app.settings?.schedules.circulation ?? []) == .always,
           "Vorlage nach rev_conflict: einmal wiederholt (\(model.feedback?.text ?? "-"))")
 
     // 7. Schalter „Automatisch düngen“ am Demo-Mock der App (Karte sichtbar, zunächst aus)

@@ -62,6 +62,8 @@ struct HistoryChart: View {
     var upper: Double?
     var yDomain: ClosedRange<Double>?
     var selectable = false
+    /// Alltagsformat für die Blase (nur Zeitpunkt + Wert, ohne Ø und min…max); `nil` = Entwickler-Blase.
+    var plainValue: ((Double) -> String)?
     let timeZone: TimeZone
 
     @State private var selectedDate: Date?
@@ -149,7 +151,7 @@ struct HistoryChart: View {
                 case .point(let p):
                     RuleMark(x: .value("Auswahl", p.t))
                         .foregroundStyle(.secondary.opacity(0.5))
-                        .annotation(position: .top, spacing: 4, overflowResolution: .init(x: .fit(to: .chart), y: .disabled)) {
+                        .annotation(position: .top, spacing: 4, overflowResolution: .init(x: .fit(to: .chart), y: .fit(to: .chart))) {
                             tooltip(for: p)
                         }
                     PointMark(x: .value("Auswahl", p.t), y: .value(metric.title, p.avg))
@@ -158,7 +160,7 @@ struct HistoryChart: View {
                 case .gap(let date):
                     RuleMark(x: .value("Auswahl", date))
                         .foregroundStyle(.secondary.opacity(0.5))
-                        .annotation(position: .top, spacing: 4, overflowResolution: .init(x: .fit(to: .chart), y: .disabled)) {
+                        .annotation(position: .top, spacing: 4, overflowResolution: .init(x: .fit(to: .chart), y: .fit(to: .chart))) {
                             gapTooltip(at: date)
                         }
                 }
@@ -211,20 +213,28 @@ struct HistoryChart: View {
     private func tooltip(for p: SeriesPoint) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(timeText(p.t)).font(.caption2).foregroundStyle(.secondary)
-            Text("Ø \(MetricFormat.withUnit(p.avg, for: metric))").font(.caption.bold())
-            Text("\(MetricFormat.number(p.min, for: metric)) … \(MetricFormat.number(p.max, for: metric))")
-                .font(.caption2).foregroundStyle(.secondary)
+            if let plainValue {
+                Text(plainValue(p.avg)).font(.caption.bold())
+            } else {
+                Text("Ø \(MetricFormat.withUnit(p.avg, for: metric))").font(.caption.bold())
+                Text("\(MetricFormat.number(p.min, for: metric)) … \(MetricFormat.number(p.max, for: metric))")
+                    .font(.caption2).foregroundStyle(.secondary)
+            }
         }
         .padding(6)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
+        .background(HerbsColors.paper, in: RoundedRectangle(cornerRadius: 8))
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(HydroColors.inkSecondary.opacity(0.3), lineWidth: 0.5))
+        .foregroundStyle(HydroColors.ink)
     }
 
     private func gapTooltip(at date: Date) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(timeText(date)).font(.caption2).foregroundStyle(.secondary)
-            Text("Keine Daten").font(.caption.bold())
+            Text(plainValue == nil ? "Keine Daten" : "Nichts aufgezeichnet").font(.caption.bold())
         }
         .padding(6)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
+        .background(HerbsColors.paper, in: RoundedRectangle(cornerRadius: 8))
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(HydroColors.inkSecondary.opacity(0.3), lineWidth: 0.5))
+        .foregroundStyle(HydroColors.ink)
     }
 }

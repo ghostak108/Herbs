@@ -8,13 +8,13 @@ import Foundation
 /// **Die Zyklenwerte sind Startversuche** aus Herstellerangaben und Forenerfahrung (`APP-AUSBAU.md` Phase 12), nicht
 /// gemessen; endgültige Werte erst nach dem Wassertest mit der echten Pumpe.
 nonisolated enum ScheduleTemplate: String, CaseIterable, Identifiable, Sendable {
-    case normal, gentle, hot, seedlings, daytime, always, night
+    case normal, gentle, hot, seedlings, always, night
 
     var id: Self { self }
 
     /// Vorlagen mit Pausen zuerst, dann die ohne.
     static let withBreaks: [ScheduleTemplate] = [.normal, .gentle, .hot, .seedlings]
-    static let withoutBreaks: [ScheduleTemplate] = [.daytime, .always, .night]
+    static let withoutBreaks: [ScheduleTemplate] = [.always, .night]
 
     /// Die Vorlage, die die App zuerst nennt („Empfohlen“). Startwert, nicht gemessen.
     static let recommended: ScheduleTemplate = .normal
@@ -25,7 +25,6 @@ nonisolated enum ScheduleTemplate: String, CaseIterable, Identifiable, Sendable 
         case .gentle: "Sparsam"
         case .hot: "Heiße Tage"
         case .seedlings: "Jungpflanzen"
-        case .daytime: "Tagsüber durchgehend"
         case .always: "Rund um die Uhr"
         case .night: "Nur nachts"
         }
@@ -40,7 +39,6 @@ nonisolated enum ScheduleTemplate: String, CaseIterable, Identifiable, Sendable 
         case .gentle: "drop.halffull"
         case .hot: "thermometer.sun.fill"
         case .seedlings: "leaf"
-        case .daytime: "sun.max.fill"
         case .always: "arrow.triangle.2.circlepath"
         case .night: "moon.stars.fill"
         }
@@ -51,7 +49,7 @@ nonisolated enum ScheduleTemplate: String, CaseIterable, Identifiable, Sendable 
     var window: (start: String, end: String) {
         switch self {
         case .normal: ("06:00", "21:00")
-        case .gentle, .hot, .seedlings, .daytime: ("06:00", "22:00")
+        case .gentle, .hot, .seedlings: ("06:00", "22:00")
         case .always: ("00:00", "23:59")
         case .night: ("22:00", "06:00")
         }
@@ -64,7 +62,7 @@ nonisolated enum ScheduleTemplate: String, CaseIterable, Identifiable, Sendable 
         case .gentle: CirculationCycle(onS: 300, offS: 3300)   // stündlich 5 Minuten
         case .hot: CirculationCycle(onS: 900, offS: 2700)      // stündlich 15 Minuten
         case .seedlings: CirculationCycle(onS: 300, offS: 900) // alle 20 Minuten 5 Minuten
-        case .daytime, .always, .night: nil
+        case .always, .night: nil
         }
     }
 

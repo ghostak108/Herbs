@@ -2,7 +2,7 @@
   "error": { "code": "rev_conflict", "message": "settings_rev passt nicht zur Revision im Gerät." },
   "settings": {
     "settings_rev": 8,
-    "device_name": "Hydro Balkon",
+    "device_name": "Herbs",
     "timezone": "Europe/Berlin",
     "thresholds": { "water_temp_C": { "min": 16, "max": 26 } },
     "dosing": { "steps_per_ml": 1400, "max_single_ml": 5, "max_per_hour_ml": 15, "min_interval_s": 60, "require_circulation": true },

@@ -65,6 +65,29 @@ nonisolated enum SimpleHistoryRules {
         }
     }
 
+    /// Wert in Alltagsschreibweise (Temperatur ohne Nachkommastelle), für Blase und „Letzter Wert“.
+    static func plainValue(_ value: Double, for metric: Metric) -> String {
+        switch metric {
+        case .waterTempC, .airTempC: "\(MetricFormat.number(value, decimals: 0)) °C"
+        default: MetricFormat.withUnit(value, for: metric)
+        }
+    }
+
+    /// Erklärung der gestrichelten Grenzlinien („oben zu viel, unten zu wenig“); `nil` ohne Grenzen.
+    static func legend(for metric: Metric, comfort: (lo: Double?, hi: Double?)?) -> String? {
+        let words: (low: String, high: String) = switch metric {
+        case .waterTempC, .airTempC: ("zu kalt", "zu warm")
+        case .ph: ("zu sauer", "zu basisch")
+        default: ("zu wenig", "zu viel")
+        }
+        switch (comfort?.lo != nil, comfort?.hi != nil) {
+        case (true, true): return "Grenzen: oben \(words.high), unten \(words.low)"
+        case (false, true): return "Grenze: darüber ist es \(words.high)"
+        case (true, false): return "Grenze: darunter ist es \(words.low)"
+        case (false, false): return nil
+        }
+    }
+
     /// Y-Bereich so, dass Kurve und Band vollständig sichtbar sind (mit etwas Luft); `nil` ohne Daten.
     static func yDomain(dataMin: Double?, dataMax: Double?, comfort: (lo: Double?, hi: Double?)?) -> ClosedRange<Double>? {
         var lows = [Double](), highs = [Double]()

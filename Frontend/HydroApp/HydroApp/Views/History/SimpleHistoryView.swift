@@ -28,6 +28,7 @@ struct SimpleHistoryView: View {
                 }
                 .pickerStyle(.segmented)
                 .controlSize(.large)
+                .hapticOnChange(model.range)
 
                 content
             }
@@ -59,7 +60,7 @@ struct SimpleHistoryView: View {
                 ForEach(Array(metrics.enumerated()), id: \.element) { index, metric in
                     card(for: metric).staggeredAppear(index: index)
                 }
-                Text("Die gestrichelten Linien zeigen, wo die Werte für deine Pflanzen passen. Lücken bedeuten: Das Gerät hat in dieser Zeit nichts aufgezeichnet.")
+                Text("Tipp: Mit dem Finger über eine Kurve fahren, dann siehst du den Wert zu dieser Zeit. Lücken bedeuten: Das Gerät hat in dieser Zeit nichts aufgezeichnet.")
                     .font(.hydroCaption).foregroundStyle(HydroColors.inkSecondary)
             }
             .overlay(alignment: .top) {
@@ -70,12 +71,15 @@ struct SimpleHistoryView: View {
 
     @ViewBuilder
     private func card(for metric: Metric) -> some View {
-        // `loadedRange` verhindert, dass nach einem Zeitraumwechsel kurz die alten Daten im neuen Fenster stehen.
-        if model.loadedRange == model.range, let series = model.series[metric], let window = model.window {
-            SimpleChartCard(metric: metric, series: series, window: window, range: model.range,
+        // `series`, `window` und `loadedRange` gehören zusammen: Nach einem Zeitraumwechsel bleibt die alte Karte
+        // (mit ihrem eigenen Fenster) gedimmt stehen, bis die neuen Daten da sind. So springt das Layout nicht.
+        if let series = model.series[metric], let window = model.window, let loaded = model.loadedRange {
+            SimpleChartCard(metric: metric, series: series, window: window, range: loaded,
                             threshold: SimpleHistoryRules.threshold(for: metric, thresholds: app.settings?.thresholds,
                                                                     phGuard: app.settings?.phGuard),
                             timeZone: deviceTimeZone)
+                .opacity(loaded == model.range ? 1 : 0.4)
+                .softChange(loaded == model.range)
         } else {
             HerbsCard {
                 VStack(alignment: .leading, spacing: 6) {
@@ -92,7 +96,7 @@ struct SimpleHistoryView: View {
     }
 }
 
-/// Eine Messgröße mit Abzeichen und Satz; die Grafik ist derselbe `HistoryChart` wie im Entwickler-Verlauf (ohne Finger-Auswahl).
+/// Eine Messgröße mit Abzeichen und Satz; die Grafik ist derselbe `HistoryChart` wie im Entwickler-Verlauf (mit Finger-Auswahl und Alltags-Blase).
 private struct SimpleChartCard: View {
     let metric: Metric
     let series: MetricSeries
@@ -145,20 +149,34 @@ private struct SimpleChartCard: View {
         }
     }
 
-    private func valueText(_ value: Double) -> String {
-        switch metric {
-        case .waterTempC, .airTempC: "Letzter Wert: \(MetricFormat.number(value, decimals: 0)) °C"
-        default: "Letzter Wert: \(MetricFormat.withUnit(value, for: metric))"
-        }
-    }
+    private func valueText(_ value: Double) -> String { "Letzter Wert: \(SimpleHistoryRules.plainValue(value, for: metric))" }
 
     // MARK: Chart
 
     private var chart: some View {
-        HistoryChart(metric: metric, series: series, window: window, range: range,
-                     lower: comfort?.lo, upper: comfort?.hi, yDomain: yDomain, timeZone: timeZone)
-            .accessibilityLabel("Verlauf \(SimpleHistoryRules.title(for: metric))")
-            .accessibilityValue(accessibilitySummary)
+        VStack(alignment: .leading, spacing: 8) {
+            HistoryChart(metric: metric, series: series, window: window, range: range,
+                         lower: comfort?.lo, upper: comfort?.hi, yDomain: yDomain, selectable: true,
+                         plainValue: { SimpleHistoryRules.plainValue($0, for: metric) }, timeZone: timeZone)
+                .accessibilityLabel("Verlauf \(SimpleHistoryRules.title(for: metric))")
+                .accessibilityValue(accessibilitySummary)
+            legend
+        }
+    }
+
+    /// Erklärt die gestrichelten Grenzlinien: Strichprobe + Satz (nur mit Grenzen).
+    @ViewBuilder
+    private var legend: some View {
+        if let text = SimpleHistoryRules.legend(for: metric, comfort: comfort) {
+            HStack(alignment: .center, spacing: 8) {
+                Path { $0.move(to: CGPoint(x: 0, y: 0)); $0.addLine(to: CGPoint(x: 24, y: 0)) }
+                    .stroke(.orange.opacity(0.75), style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
+                    .frame(width: 24, height: 1)
+                    .accessibilityHidden(true)
+                Text(text).font(.hydroCaption).foregroundStyle(HydroColors.inkSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
     }
 
     private var accessibilitySummary: String {

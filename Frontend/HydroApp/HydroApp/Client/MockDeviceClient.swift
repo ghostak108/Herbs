@@ -751,7 +751,7 @@ actor MockDeviceClient: DeviceClient {
 
     private static func defaultSettings() -> DeviceSettings {
         DeviceSettings(
-            settingsRev: 7, deviceName: "Hydro Balkon", timezone: "Europe/Berlin",
+            settingsRev: 7, deviceName: "Herbs", timezone: "Europe/Berlin",
             thresholds: MetricMap([
                 .airTempC: Threshold(min: 15, max: 32), .airHumidityPct: Threshold(min: 30, max: 85),
                 .waterTempC: Threshold(min: 16, max: 26), .ecMsCm: Threshold(min: 1.0, max: 2.4),

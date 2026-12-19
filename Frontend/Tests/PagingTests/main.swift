@@ -47,5 +47,28 @@ check(r(800) == P, "Ruhe bei 800 -> Werte")
 check(r(5) == 0, "Ruhe bei 5 -> Bühne")
 check(PagingRules.target(start: 0, proposed: 300, velocity: 0, pageHeight: 0) == nil, "Seitenhöhe 0 -> nil")
 
+// Ruhe-Invariante (Q2c-1): Für JEDES Ziel und JEDE Ruhelage gilt: Ruhelage ∈ {0} ∪ [page - Toleranz, max], nie dazwischen.
+// Ziel nach dem Loslassen = `target ?? proposed`; danach greift das Sicherheitsnetz (`restCorrection`).
+for page: CGFloat in [1, 50, 100, 874, 1300, 3000] {
+    let tol = PagingRules.tolerance
+    var bad = 0
+    for start in stride(from: -200 as CGFloat, through: page + 600, by: 7) {
+        for proposed in stride(from: -200 as CGFloat, through: page + 900, by: 11) {
+            for v: CGFloat in [-3, -0.5, -0.04, 0, 0.04, 0.5, 3] {
+                let landing = PagingRules.target(start: start, proposed: proposed, velocity: v, pageHeight: page) ?? proposed
+                // Ohne Netz: Ziel selbst nie zwischen den Seiten (außer Gummiband oben, das UIKit auf 0 zurückfedert)
+                if landing > tol / 2 && landing < page - tol { bad += 1 }
+                let settled = PagingRules.restCorrection(offset: landing, pageHeight: page) ?? landing
+                if settled > tol / 2 && settled < page - tol { bad += 1 }
+            }
+        }
+    }
+    check(bad == 0, "Ruhe-Invariante bei Seitenhöhe \(Int(page)): \(bad) Verstöße")
+}
+for off in stride(from: -50 as CGFloat, through: 4000, by: 1) {
+    let settled = PagingRules.restCorrection(offset: off, pageHeight: 874) ?? off
+    check(!(settled > 4 && settled < 866), "Sicherheitsnetz lässt \(off) zwischen den Seiten")
+}
+
 print(failures == 0 ? "Paging-Tests ok (\(checks) Prüfungen)" : "Paging-Tests: \(failures) Fehler von \(checks)")
 exit(failures == 0 ? 0 : 1)

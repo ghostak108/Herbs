@@ -1,6 +1,6 @@
 {
   "settings_rev": 7,
-  "device_name": "Hydro Balkon",
+  "device_name": "Herbs",
   "timezone": "Europe/Berlin",
   "thresholds": {
     "air_temp_C":       { "min": 15, "max": 32 },

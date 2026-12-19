@@ -6,6 +6,7 @@ struct HomeView: View {
     @Environment(AppState.self) private var app
 
     @ScaledMetric(relativeTo: .body) private var cardMinWidth: CGFloat = 260
+    @State private var stageOffset = StageOffset()
 
     var body: some View {
         Group {
@@ -37,8 +38,25 @@ struct HomeView: View {
         GeometryReader { geo in
         let top = geo.safeAreaInsets.top, bottom = geo.safeAreaInsets.bottom
         let page = geo.size.height + top + bottom
-        ScrollView {
-            VStack(spacing: 0) {
+        #if os(iOS)
+        // iOS: UIKit-Scroll-Container mit einem einzigen Einrast-Mechanismus (`StageScroller`).
+        StageScroller(pageHeight: page, offset: stageOffset) {
+            pageContent(summary, state: state, top: top, bottom: bottom, page: page).environment(app)
+        }
+        .ignoresSafeArea()
+        .modifier(StatusBarVeil(pageHeight: page, solid: top, model: stageOffset))
+        #else
+        ScrollView { pageContent(summary, state: state, top: top, bottom: bottom, page: page) }
+            .scrollTargetBehavior(StagePaging(pageHeight: page))
+            .ignoresSafeArea()
+            .modifier(NoTopEdgeEffect())
+            .modifier(StatusBarVeil(pageHeight: page, solid: top))
+        #endif
+        }
+    }
+
+    private func pageContent(_ summary: HomeSummary, state: DeviceState, top: CGFloat, bottom: CGFloat, page: CGFloat) -> some View {
+        VStack(spacing: 0) {
                 hero(summary, bottomInset: bottom).frame(height: page)
 
                 VStack(spacing: 16) {
@@ -58,8 +76,16 @@ struct HomeView: View {
 
                     BalancedGrid(minWidth: cardMinWidth) {
                         ForEach(Array(summary.cards.enumerated()), id: \.element.id) { index, card in
-                            HomeCardView(card: card, showHint: card.hint != summary.hint, gauge: gauge(for: card, state: state))
-                                .staggeredAppear(index: index + (notice == nil ? 1 : 2))
+                            let cardView = HomeCardView(card: card, showHint: card.hint != summary.hint, gauge: gauge(for: card, state: state))
+                            Group {
+                                if HomeRules.opensHistory(cardID: card.id) {
+                                    // Tab-Wechsel: die Startseite bleibt unverändert, nichts springt.
+                                    Button { app.selection = .simpleHistory } label: { cardView }
+                                        .buttonStyle(.plain)
+                                        .accessibilityHint("Öffnet den Verlauf")
+                                } else { cardView }
+                            }
+                            .staggeredAppear(index: index + (notice == nil ? 1 : 2))
                         }
                     }
                 }
@@ -70,12 +96,6 @@ struct HomeView: View {
                 .frame(maxWidth: .infinity)
                 .frame(minHeight: page, alignment: .top)   // Werte-Seite mindestens eine Bildschirmhöhe (iPad: sonst nicht erreichbar)
             }
-        }
-        .modifier(ReelSnap(pageHeight: page))
-        .ignoresSafeArea()
-        .modifier(NoTopEdgeEffect())
-        .modifier(StatusBarVeil(pageHeight: page, solid: top))
-        }
     }
 
     /// Skala nur für die pH-Karte und nur mit Messwert.
@@ -178,6 +198,9 @@ private struct HomeCardView: View {
                 if let value = card.valueText {
                     Text(value).font(.hydroCaption).foregroundStyle(HydroColors.inkSecondary).rollingNumber(value)
                 }
+                if let statement = card.statement {
+                    Text(statement).font(.hydroCaption).foregroundStyle(HydroColors.inkSecondary)
+                }
                 if let gauge {
                     PhScale(gauge: gauge, level: card.level, caption: PhRules.caption(gauge.verdict))
                 }
@@ -190,20 +213,17 @@ private struct HomeCardView: View {
     }
 }
 
-/// Rastet nur zwischen den zwei Seiten ein (Bühne ↔ Werte), wie ein Reel: Aus der Bühne landet jeder Wisch sofort auf einer der
+/// Nur macOS (iOS nutzt `StageScroller`, gleiche Regeln). Rastet nur zwischen den zwei Seiten ein (Bühne ↔ Werte), wie ein Reel: Aus der Bühne landet jeder Wisch sofort auf einer der
 /// beiden Seiten, nie dazwischen; die Richtung gibt der Finger vor (hoch = Werte, runter = Bühne). Ohne Tempo (langsames Loslassen)
 /// genügen 18 % der Seitenhöhe in Wischrichtung. Aus den Werten zurück zur Bühne löst nur aus, wenn der Auslauf die Kante zwischen
 /// den Seiten klar überschreitet (unter 82 %), sonst bleibt die Kante Ruhepunkt; tiefer in den Werten scrollt es frei. Die Regeln stehen in `PagingRules`.
+
 struct StagePaging: ScrollTargetBehavior {
     let pageHeight: CGFloat
-    /// Meldet das Ziel, wenn eingerastet wird (damit `ReelSnap` den Weg selbst straff animieren kann).
-    var onSnap: ((CGFloat) -> Void)?
-
     func updateTarget(_ target: inout ScrollTarget, context: TargetContext) {
         guard let dest = PagingRules.target(start: context.originalTarget.rect.minY, proposed: target.rect.minY,
                                             velocity: context.velocity.dy, pageHeight: pageHeight) else { return }
         target.rect.origin.y = dest
-        onSnap?(dest)
     }
 }
 
@@ -219,89 +239,26 @@ private struct NoTopEdgeEffect: ViewModifier {
 private struct StatusBarVeil: ViewModifier {
     let pageHeight: CGFloat
     let solid: CGFloat   // Höhe von Statusleiste + Titelzeile (`safeAreaInsets.top`); darunter folgt ein weicher Auslauf
+    var model: StageOffset?   // iOS: Position vom `StageScroller`; sonst (macOS) misst `onScrollGeometryChange`
     @State private var offset: CGFloat = 0
 
+    private func veil(_ y: CGFloat) -> some View {
+        LinearGradient(stops: [.init(color: HerbsColors.paper, location: 0), .init(color: HerbsColors.paper, location: solid / (solid + 20)),
+                               .init(color: HerbsColors.paper.opacity(0), location: 1)], startPoint: .top, endPoint: .bottom)
+            .frame(height: solid + 20)
+            .ignoresSafeArea(edges: .top)   // sonst beginnt der Streifen erst unter der Titelzeile
+            .opacity(min(1, max(0, (y - (pageHeight - 160)) / 120)))
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+
     func body(content: Content) -> some View {
-        if #available(iOS 18, macOS 15, *) {
+        if let model {
+            content.overlay(alignment: .top) { veil(model.y) }
+        } else if #available(iOS 18, macOS 15, *) {
             content
                 .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y } action: { _, new in offset = new }
-                .overlay(alignment: .top) {
-                    LinearGradient(stops: [.init(color: HerbsColors.paper, location: 0), .init(color: HerbsColors.paper, location: solid / (solid + 20)),
-                                           .init(color: HerbsColors.paper.opacity(0), location: 1)], startPoint: .top, endPoint: .bottom)
-                        .frame(height: solid + 20)
-                        .ignoresSafeArea(edges: .top)   // sonst beginnt der Streifen erst unter der Titelzeile
-                        .opacity(min(1, max(0, (offset - (pageHeight - 160)) / 120)))
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
-                }
+                .overlay(alignment: .top) { veil(offset) }
         } else { content }
-    }
-}
-
-/// Reel-Gefühl: Das Ziel bestimmt `StagePaging`; der Weg dorthin ist beim Einrasten eine straffe Animation (ca. 0,25 s) statt
-/// des trägen System-Auslaufs (über 1 s). Ab iOS 18 (`ScrollPosition`); davor bleibt es beim System-Auslauf.
-private struct ReelSnap: ViewModifier {
-    let pageHeight: CGFloat
-    func body(content: Content) -> some View {
-        if #available(iOS 18, macOS 15, *) { Snapping(pageHeight: pageHeight, content: content) }
-        else { content.scrollTargetBehavior(StagePaging(pageHeight: pageHeight)) }
-    }
-
-    /// Messwerte ohne Neuzeichnen: Ein `@State`-Wert, der sich je Bild ändert, würde `body` laufend neu berechnen, und SwiftUI
-    /// würde das Ziel (`updateTarget`) mitten im Wischen erneut abfragen (Befund F13: Animation kämpft gegen den Finger).
-    @available(iOS 18, macOS 15, *)
-    private final class Tracker { var offset: CGFloat = 0; var phase = ScrollPhase.idle; var lastSnap = Date.distantPast }
-
-    @available(iOS 18, macOS 15, *)
-    private struct Snapping<C: View>: View {
-        let pageHeight: CGFloat
-        let content: C
-        @State private var position = ScrollPosition()
-        @State private var tracker = Tracker()
-        @State private var settling: Task<Void, Never>?
-        @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-        private func glide(to dest: CGFloat) {
-            withAnimation(reduceMotion ? .smooth(duration: 0.2) : .snappy(duration: 0.25)) { position.scrollTo(y: dest) }
-        }
-
-        /// Ruhe-Korrektur (Befund F13): Unterbricht ein Finger die Animation, gibt es kein neues Ziel. Bleibt die Position in Ruhe
-        /// zwischen den Seiten stehen, gleitet sie zur näheren Seite; ein Versuch, der unter dem noch liegenden Finger verpufft, wird wiederholt.
-        private func settle() {
-            settling?.cancel()
-            settling = Task { @MainActor in
-                var wait = 700   // erst abwarten: Lässt der Finger los, liefert `StagePaging` das Ziel (dann ist keine Korrektur nötig)
-                for _ in 0..<4 {
-                    try? await Task.sleep(for: .milliseconds(wait))
-                    wait = 200
-                    guard !Task.isCancelled, let dest = PagingRules.restCorrection(offset: tracker.offset, pageHeight: pageHeight) else { return }
-                    position.scrollTo(y: tracker.offset)   // nach unterbrochener Animation erst die veraltete Position zurücksetzen, sonst bewegt sich nichts
-                    try? await Task.sleep(for: .milliseconds(60))
-                    guard !Task.isCancelled else { return }
-                    glide(to: dest)
-                    try? await Task.sleep(for: .milliseconds(350))
-                }
-            }
-        }
-
-        var body: some View {
-            content
-                .scrollPosition($position)
-                .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y } action: { _, new in tracker.offset = new }
-                .onScrollPhaseChange { _, new in
-                    tracker.phase = new
-                    if new == .idle { settle() } else if new != .animating { settling?.cancel() }
-                }
-                .scrollTargetBehavior(StagePaging(pageHeight: pageHeight) { dest in
-                    // Nur nach dem Loslassen gleiten, höchstens einmal je 0,35 s (`updateTarget` läuft mehrfach je Wisch).
-                    DispatchQueue.main.async {
-                        guard tracker.phase != .interacting, abs(tracker.offset - dest) > 0.5, Date().timeIntervalSince(tracker.lastSnap) > 0.35 else { return }
-                        tracker.lastSnap = Date()
-                        settling?.cancel()
-                        // Nach einer unterbrochenen Animation (Phase `idle`) ohne Animation setzen: Das System hat die Position schon selbst bewegt.
-                        if tracker.phase == .idle { position.scrollTo(y: dest) } else { glide(to: dest) }
-                    }
-                })
-        }
     }
 }

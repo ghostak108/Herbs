@@ -138,7 +138,7 @@ Fehlende Sensoren stehen als `null` mit Status `not_installed`, die App kommt da
 | Gerät | ESP32 (WLAN), geplant mit Arduino-/PlatformIO-Firmware |
 | CAD | Onshape mit FeatureScript |
 | Elektronik | draw.io (Blockschaltbild), Lochraster-Aufbau |
-| Qualität | 12 Testskripte (`swiftc`), Layout-Regeln, Kontrastprüfung |
+| Qualität | 13 Testskripte (`swiftc`), Layout-Regeln, Kontrastprüfung |
 
 ### App-Aufbau
 
@@ -188,7 +188,7 @@ cd Frontend/Tests
 ./run-autodosing-tests.sh
 ```
 
-Es gibt 12 Testskripte mit insgesamt über 1.200 Prüfungen. Sie decken Decodierung der API, Regelkreis der Düngung, Kontraste, Verläufe und Netzwerkschicht ab.
+Es gibt 13 Testskripte mit insgesamt über 1.300 Prüfungen. Sie decken Decodierung der API, Regelkreis der Düngung, Kontraste, Verläufe und Netzwerkschicht ab.
 
 ## Roadmap
 

@@ -4,7 +4,7 @@ import SwiftUI
 /// Liest nur aus `AppState`; Bewertung/Farben kommen aus `TileAssessor` (Schwellwerte aus den Einstellungen).
 struct DashboardView: View {
     @Environment(AppState.self) private var app
-    @AppStorage("levelDisplayMode") private var levelMode: LevelDisplayMode = .percent
+    @AppStorage("levelDisplayMode") private var levelMode: LevelDisplayMode = .switchOnly
 
     /// Reihenfolge der Kacheln.
     private let tileOrder: [Metric] = [.waterTempC, .ecMsCm, .ph, .levelPct, .airTempC, .airHumidityPct, .lux]

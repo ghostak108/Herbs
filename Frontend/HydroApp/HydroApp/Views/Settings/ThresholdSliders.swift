@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Grenzwerte im Standardmodus: je Messgröße zwei Schalter („Alarm bei zu kalt“ / „zu warm“), darunter Slider
+/// Grenzwerte im Standardmodus: je Messgröße zwei Schalter („Zu kalt“ / „Zu warm“) unter dem Titel „Benachrichtigen, wenn …“, darunter Slider
 /// und −/+-Knöpfe. Aus = keine Grenze. Die Zahlenfelder bleiben dem Entwicklermodus (`ThresholdRow`).
 struct ThresholdSliderRow: View {
     let metric: Metric
@@ -10,7 +10,7 @@ struct ThresholdSliderRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             AdaptiveStack(spacing: 2) {
-                Text(metric.title).font(.herbsCardTitle).foregroundStyle(HydroColors.ink)
+                Text(HomeRules.title(for: metric)).font(.herbsCardTitle).foregroundStyle(HydroColors.ink)
                 if notInstalled {
                     Spacer(minLength: 0)
                     Text("nicht verbaut").font(.caption).foregroundStyle(.secondary)
@@ -30,7 +30,7 @@ struct ThresholdSliderRow: View {
             HerbsToggleRow(isOn: Binding(
                 get: { value.wrappedValue != nil },
                 set: { on in value.wrappedValue = on ? ThresholdRules.startValue(for: metric, bound: side, other: other) : nil })) {
-                Text("Alarm bei „\(word)“").fixedSize(horizontal: false, vertical: true)
+                Text(word.prefix(1).uppercased() + word.dropFirst()).fixedSize(horizontal: false, vertical: true)
             }
             if let current = value.wrappedValue {
                 let range = ThresholdRules.sliderRange(for: metric, bound: side, current: current, other: other)
@@ -43,7 +43,7 @@ struct ThresholdSliderRow: View {
                                           set: { value.wrappedValue = ThresholdRules.snap($0, metric: metric) }),
                            in: range, step: step)
                         .tint(HydroColors.green)
-                        .accessibilityLabel("\(metric.title), \(word)")
+                        .accessibilityLabel("\(HomeRules.title(for: metric)), benachrichtigen bei \(word)")
                     stepButton("plus", label: "Mehr", enabled: current < range.upperBound) {
                         value.wrappedValue = min(range.upperBound, ThresholdRules.snap(current + step, metric: metric))
                     }

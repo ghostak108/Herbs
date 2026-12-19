@@ -34,6 +34,8 @@ nonisolated struct HomeCard: Sendable, Equatable, Identifiable {
     /// Handlungshinweis, nur wenn etwas zu tun ist.
     var hint: String?
     var symbol: String
+    /// Kurze Aussage statt Messwert (nur Wasser: dort gibt es bewusst keine Zahl).
+    var statement: String? = nil
 }
 
 /// Ein Punkt, der Aufmerksamkeit braucht (aus einer Karte oder einem allgemeinen Alarm).
@@ -96,6 +98,12 @@ nonisolated enum HomeRules {
     /// Reihenfolge der Karten. pH erscheint nur, wenn der Sensor verbaut ist; Luftwerte haben keine Karte.
     private static let cardMetrics: [Metric] = [.levelPct, .ecMsCm, .waterTempC, .lux, .ph]
 
+    /// Karten, zu denen der einfache Verlauf eine Kurve hat (Tippen öffnet ihn). Wasserstand und Licht haben keine.
+    static func opensHistory(cardID id: String) -> Bool {
+        // Gleiche Auswahl wie `SimpleHistoryRules.metrics`; hier fest, damit die Regeln ohne die Verlaufsdateien testbar bleiben.
+        [Metric.ecMsCm, .waterTempC, .ph].map(\.rawValue).contains(id)
+    }
+
     private static func cardMetric(ofID id: String) -> Metric? { Metric(rawValue: id) }
 
     static func card(for metric: Metric, state: DeviceState, thresholds: MetricMap<Threshold>?, phGuard: PhGuard? = nil) -> HomeCard? {
@@ -136,7 +144,8 @@ nonisolated enum HomeRules {
                 return HomeCard(id: metric.rawValue, title: title, word: "zu wenig", valueText: nil, level: .action,
                                 hint: "Fülle Wasser nach, bis die Anzeige wieder „genug“ zeigt.", symbol: symbol)
             }
-            return HomeCard(id: metric.rawValue, title: title, word: "genug", valueText: nil, level: .good, hint: nil, symbol: symbol)
+            return HomeCard(id: metric.rawValue, title: title, word: "genug", valueText: nil, level: .good, hint: nil, symbol: symbol,
+                            statement: "Der Tank ist gut gefüllt.")
         }
 
         let (word, hint) = wording(metric, low: low, high: high)

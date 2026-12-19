@@ -29,7 +29,7 @@ private struct SettingsContent: View {
     @State private var model: SettingsModel
     @State private var showCalibration = false
 
-    @AppStorage("levelDisplayMode") private var levelMode: LevelDisplayMode = .percent
+    @AppStorage("levelDisplayMode") private var levelMode: LevelDisplayMode = .switchOnly
     @AppStorage("connectionMode") private var connectionMode: ConnectionMode = .automatic
     @AppStorage("manualHost") private var manualHost = ""
     @AppStorage("deviceSource") private var deviceSource: DeviceSource = .mock
@@ -71,6 +71,8 @@ private struct SettingsContent: View {
             }
         }
         .navigationTitle("Einstellungen")
+        .onAppear { normalizeSource() }
+        .onChange(of: appMode) { _, _ in normalizeSource() }
         .onChange(of: app.settings) { _, _ in model.syncFromApp() }
         .feedbackOverlay(model.feedback, dismiss: { model.dismissFeedback() }) { FeedbackBanner(feedback: $0) { model.dismissFeedback() } }
         .sheet(isPresented: $showCalibration) {
@@ -117,7 +119,7 @@ private struct SettingsContent: View {
             // Alltag zuerst: Verbindung, Ansicht, Gerät. Danach die Technik.
             connectionSection
             modeSection
-            displaySection
+            if appMode == .developer { displaySection }
             deviceSection(s)
             thresholdSection(s)
             // Regelwerte und freie Zeitpläne gehören zum Entwicklermodus (Standard = Herbs-Werksbetrieb).
@@ -205,16 +207,20 @@ private struct SettingsContent: View {
         Section {
             TextField("Gerätename", text: field(\.deviceName, fallback: s.deviceName))
                 .autocorrectionDisabled()
-            LabeledContent("Zeitzone", value: s.timezone)
-            LabeledContent("Aufzeichnung", value: "alle \(s.logging.intervalS) s")
-            if let info = app.deviceInfo {
-                LabeledContent("Gerätekennung", value: info.deviceId)
-                LabeledContent("Firmware", value: info.firmwareVersion)
+            if appMode == .developer {
+                LabeledContent("Zeitzone", value: s.timezone)
+                LabeledContent("Aufzeichnung", value: "alle \(s.logging.intervalS) s")
+                if let info = app.deviceInfo {
+                    LabeledContent("Gerätekennung", value: info.deviceId)
+                    LabeledContent("Firmware", value: info.firmwareVersion)
+                }
             }
         } header: {
-            HerbsSectionTitle("Gerät")
+            HerbsSectionTitle(appMode == .developer ? "Gerät" : "Name deines Herbs")
         } footer: {
-            Text("Zeitzone und Aufzeichnungsintervall ändert nur das Gerät selbst. WLAN-Zugang und PIN lassen sich nicht über die App ändern.")
+            if appMode == .developer {
+                Text("Zeitzone und Aufzeichnungsintervall ändert nur das Gerät selbst. WLAN-Zugang und PIN lassen sich nicht über die App ändern.")
+            }
         }
     }
 
@@ -234,7 +240,7 @@ private struct SettingsContent: View {
                 }
             }
         } header: {
-            HerbsSectionTitle("Grenzwerte und Alarme")
+            HerbsSectionTitle(appMode == .developer ? "Grenzwerte und Alarme" : "Benachrichtigen, wenn …")
         } footer: {
             Text(appMode == .developer
                  ? "Leer lassen = keine Grenze. Über- oder Unterschreitung löst im Gerät einen Alarm aus; das Dashboard färbt die Kachel danach."
@@ -335,10 +341,12 @@ private struct SettingsContent: View {
 
     private var connectionSection: some View {
         Section {
-            Picker("Gerät", selection: $deviceSource) {
-                ForEach(DeviceSource.allCases) { Text($0.title).tag($0) }
+            if mockAllowed {
+                Picker("Quelle", selection: $deviceSource) {
+                    ForEach(DeviceSource.allCases) { Text($0.title).tag($0) }
+                }
+                .onChange(of: deviceSource) { link?.sourceChanged() }
             }
-            .onChange(of: deviceSource) { link?.sourceChanged() }
 
             if deviceSource == .device {
                 Picker("Gerät finden", selection: $connectionMode) {
@@ -356,14 +364,14 @@ private struct SettingsContent: View {
                 }
                 linkStatus
             }
-            Label("Das Gerät funkt nur im 2,4-GHz-WLAN. Telefon oder Mac müssen im selben Netz sein.", systemImage: "wifi")
+            Label("Herbs funkt nur im 2,4-GHz-WLAN. Telefon oder Mac müssen im selben Netz sein.", systemImage: "wifi")
                 .font(.callout).foregroundStyle(.secondary)
         } header: {
-            HerbsSectionTitle("Verbindung (nur diese App)")
+            HerbsSectionTitle("Dein Herbs-Gerät")
         } footer: {
             Text(deviceSource == .mock
                  ? "Die App läuft gegen ein simuliertes Gerät. „Echtes Gerät“ sucht den ESP32 im lokalen Netz."
-                 : "Das Token zum Gerät liegt im Schlüsselbund. Die PIN wird nur zum Koppeln gesendet und nicht gespeichert.")
+                 : "Der Zugang zu deinem Herbs liegt im Schlüsselbund. Die PIN wird nur zum Koppeln gesendet und nicht gespeichert.")
         }
     }
 
@@ -407,6 +415,21 @@ private struct SettingsContent: View {
                 Button("Erneut versuchen") { link.connect() }
             }
         }
+    }
+
+    /// Simuliertes Gerät nur im Entwicklermodus oder in Debug-Builds. Sonst zurück auf das echte Gerät.
+    private var mockAllowed: Bool {
+        #if DEBUG
+        true
+        #else
+        appMode == .developer
+        #endif
+    }
+
+    private func normalizeSource() {
+        guard !mockAllowed, deviceSource == .mock else { return }
+        deviceSource = .device
+        link?.sourceChanged()
     }
 
     private func startPairing(_ link: ConnectionManager) {

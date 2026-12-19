@@ -1,6 +1,6 @@
 # Roadmap
 
-Stand: 18. Dezember 2026. Dieses Dokument wird bei jedem größeren Schritt aktualisiert.
+Stand: 19. Dezember 2026. Dieses Dokument wird bei jedem größeren Schritt aktualisiert.
 
 Legende: ✅ fertig · 🔄 läuft · ⬜ offen
 
@@ -14,7 +14,7 @@ Legende: ✅ fertig · 🔄 läuft · ⬜ offen
 | Phase 8 | Politur, Gerätetest auf dem iPhone, Ereignisse | ✅ |
 | Phase 9–13 | Modus-Schalter, Startbild, einfache Steuerung, Pumpenzyklen, automatische Düngung | ✅ |
 | Phase H | Marke **Herbs**, Willkommensseiten, neues Design, Start-Bühne | ✅ |
-| Plan Q | Qualitätsrunde: sichtbare Mängel, Pflege entschlacken, Start-Bühne rastet sauber ein | 🔄 (Q1, Q2, Q2b fertig) |
+| Plan Q | Qualitätsrunde: sichtbare Mängel, Pflege entschlacken, Start-Bühne rastet sauber ein | 🔄 (Q1 bis Q4, Einrasten neu und Meldungen-Logik fertig; als Nächstes die Meldungen-Oberfläche) |
 | Phase 14–17 | Weitere Funktionen, Klima- und Lichtsensoren, Datenexport | ⬜ |
 | Phase 18 | Gesamtabnahme auf allen Geräten, Mac-Fenster | ⬜ |
 
