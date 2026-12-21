@@ -100,7 +100,7 @@ struct HistoryView: View {
     private func placeholder(_ metric: Metric, text: String) -> some View {
         HerbsCard {
             VStack(alignment: .leading, spacing: 6) {
-                Text(metric.title).font(.herbsCardTitle)
+                Text(metric.title).herbsCardTitleStyle()
                 Text(text).font(.subheadline).foregroundStyle(.secondary)
             }
             .frame(minHeight: 70, alignment: .leading)

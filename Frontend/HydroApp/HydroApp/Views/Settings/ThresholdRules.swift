@@ -14,6 +14,8 @@ nonisolated enum ThresholdRules {
         case .ph: 4...9
         case .levelPct: 0...100
         case .airHumidityPct: 20...100
+        case .airPressureHpa: 950...1050
+        case .waterLevelPct: 0...100
         case .lux: 0...60000
         }
     }
@@ -22,7 +24,8 @@ nonisolated enum ThresholdRules {
         switch metric {
         case .waterTempC, .airTempC: 0.5
         case .ecMsCm, .ph: 0.1
-        case .levelPct, .airHumidityPct: 5
+        case .levelPct, .airHumidityPct, .waterLevelPct: 5
+        case .airPressureHpa: 5
         case .lux: 1000
         }
     }
@@ -55,6 +58,10 @@ nonisolated enum ThresholdRules {
         case (.airHumidityPct, .upper): "zu feucht"
         case (.lux, .lower): "zu dunkel"
         case (.lux, .upper): "zu hell"
+        case (.airPressureHpa, .lower): "zu niedriger Luftdruck"
+        case (.airPressureHpa, .upper): "zu hoher Luftdruck"
+        case (.waterLevelPct, .lower): "zu wenig Wasser"
+        case (.waterLevelPct, .upper): "zu voll"
         }
     }
 

@@ -1,9 +1,20 @@
 import SwiftUI
 
 extension View {
-    /// Papierhintergrund für `Form`/`List` im Herbs-Look (die Zellen behalten die Systemfarbe, hell und dunkel).
+    /// Papierhintergrund für `Form`/`List` im Herbs-Look (die Zellen setzt `HerbsForm`).
     func herbsForm() -> some View {
         scrollContentBackground(.hidden).background(HerbsColors.paper)
+    }
+}
+
+/// `Form`, deren Zellen die Kartenfarbe der übrigen Karten tragen (sonst im Dunkelmodus neutral grau auf grünem Grund).
+/// `listRowBackground` wirkt nur auf Zeilen im Inhalt, nicht auf dem `Form` selbst; darum der Container.
+struct HerbsForm<Content: View>: View {
+    private let content: Content
+    init(@ViewBuilder content: () -> Content) { self.content = content() }
+
+    var body: some View {
+        Form { content.listRowBackground(HydroColors.card) }
     }
 }
 
@@ -13,7 +24,7 @@ struct HerbsSectionTitle: View {
     init(_ text: String) { self.text = text }
 
     var body: some View {
-        Text(text).font(.herbsCardTitle).foregroundStyle(HydroColors.ink).textCase(nil)
+        Text(text).herbsCardTitleStyle().foregroundStyle(HydroColors.ink).textCase(nil)
     }
 }
 

@@ -39,11 +39,12 @@ func alarm(_ code: String, _ sev: Severity = .warning) -> Alarm {
 // 1. Alles gut
 let ok = sum(healthy())
 check(ok.level == .good && ok.headline == HomeRules.goodHeadline && ok.items.isEmpty, "alles gut: \(ok.headline)")
-check(ok.cards.map(\.id) == ["level_pct", "ec_mS_cm", "water_temp_C", "lux"], "Karten ohne pH: \(ok.cards.map(\.id))")
+check(ok.cards.map(\.id) == ["level_pct", "ec_mS_cm", "water_temp_C", "air_temp_C", "lux"], "Karten ohne pH (Luft und Licht mit Sensor): \(ok.cards.map(\.id))")
 check(card(ok, .levelPct)?.word == "genug" && card(ok, .levelPct)?.valueText == nil, "Wasser genug, ohne Prozentzahl")
 check(card(ok, .levelPct)?.statement == "Der Tank ist gut gefüllt.", "Wasser genug: Aussage statt Zahl")
 check(HomeRules.opensHistory(cardID: "ec_mS_cm") && HomeRules.opensHistory(cardID: "water_temp_C") && HomeRules.opensHistory(cardID: "ph")
-      && !HomeRules.opensHistory(cardID: "level_pct") && !HomeRules.opensHistory(cardID: "lux"), "Q4b: Tippen öffnet Verlauf nur bei Karten mit Kurve")
+      && HomeRules.opensHistory(cardID: "air_temp_C") && HomeRules.opensHistory(cardID: "lux")
+      && !HomeRules.opensHistory(cardID: "level_pct"), "Q4b: Tippen öffnet Verlauf nur bei Karten mit Kurve")
 check(PhRules.caption(.inRange) == "Der Säuregrad passt." && !PhRules.caption(.tooAcidic).contains("Marker"), "Q4b: pH-Satz kurz")
 check(card(ok, .ecMsCm)?.word == "gut", "Nährstoffe gut")
 check(card(ok, .waterTempC)?.word == "angenehm" && card(ok, .waterTempC)?.valueText == "21 °C", "Wassertemperatur: \(card(ok, .waterTempC)?.valueText ?? "-")")
@@ -112,8 +113,9 @@ check(card(sum(noValue), .waterTempC)?.level == .unknown, "Status ok, aber Wert 
 var stale = healthy(); stale.sensorStatus[.waterTempC] = .stale
 let staleCard = card(sum(stale), .waterTempC)
 check(staleCard?.word == "nicht aktuell" && staleCard?.level == .notice && staleCard?.valueText == "21 °C", "stale: Wert mit Warnung")
-var sensorErrNoCard = healthy(); sensorErrNoCard.alarms = [alarm("sensor_error:air_temp_C")]
-check(sum(sensorErrNoCard).headline == "Lufttemperatur: keine Messung", "Sensorfehler ohne Karte: \(sum(sensorErrNoCard).headline)")
+var sensorErrNoCard = healthy(); sensorErrNoCard.sensorStatus[.airTempC] = .error; sensorErrNoCard.sensorStatus[.airHumidityPct] = .error
+sensorErrNoCard.measurements.airTempC = nil; sensorErrNoCard.measurements.airHumidityPct = nil; sensorErrNoCard.alarms = [alarm("sensor_error:air_temp_C")]
+check(sum(sensorErrNoCard).headline == "Luft: keine Messung" && sum(sensorErrNoCard).items.count == 1, "Klimasensor-Ausfall steht in der Karte „Luft“: \(sum(sensorErrNoCard).headline)")
 
 // 7. Alarme ohne Karte
 func general(_ code: String, _ sev: Severity = .warning) -> HomeSummary { var s = healthy(); s.alarms = [alarm(code, sev)]; return sum(s) }
@@ -121,10 +123,10 @@ check(general("dosing_limit_reached").headline == "Heute wurde genug Dünger geg
 check(general("sd_error").headline.contains("Speicherkarte"), "sd_error")
 check(general("time_not_set").headline == "Die Uhrzeit fehlt", "time_not_set")
 check(general("failsafe_active", .critical).level == .action, "failsafe_active: handeln")
-check(general("air_temp_C_high").headline == "Es ist zu warm um den Turm", "Luft zu warm")
-check(general("air_temp_C_low").headline == "Es ist zu kalt um den Turm", "Luft zu kalt")
-check(general("air_humidity_pct_high").headline == "Die Luft ist zu feucht", "Luft feucht")
-check(general("air_humidity_pct_low").headline == "Die Luft ist zu trocken", "Luft trocken")
+check(general("air_temp_C_high").headline == "Luft: zu warm", "Luft zu warm")
+check(general("air_temp_C_low").headline == "Luft: zu kalt", "Luft zu kalt")
+check(general("air_humidity_pct_high").headline == "Luft: zu feucht", "Luft feucht")
+check(general("air_humidity_pct_low").headline == "Luft: zu trocken", "Luft trocken")
 let unknownCode = general("etwas_neues")
 check(unknownCode.headline == "Das Gerät meldet eine Warnung" && unknownCode.level == .notice, "unbekannter Code: \(unknownCode.headline)")
 check(general("etwas_neues", .critical).level == .action, "unbekannter kritischer Code")
@@ -177,7 +179,9 @@ check(PhRules.gauge(value: 8, phGuard: PhGuard(min: 5, max: nil), threshold: nil
 check(PhRules.gauge(value: 3, phGuard: guardBand, threshold: nil)?.verdict == .tooAcidic && PhRules.gauge(value: 9.5, phGuard: guardBand, threshold: nil)?.verdict == .tooBasic, "Urteil auch außerhalb der Skala")
 check(PhRules.caption(.tooAcidic).contains("zu sauer") && PhRules.caption(.noRange).contains("basisch"), "Klartext unter der Skala")
 check(PhRules.isInstalled(.ok) && PhRules.isInstalled(.stale) && !PhRules.isInstalled(.notInstalled) && !PhRules.isInstalled(nil) && !PhRules.isInstalled(.unknown), "pH-Sensor vorhanden?")
-check(SimpleHistoryRules.metrics(phInstalled: false) == [.ecMsCm, .waterTempC] && SimpleHistoryRules.metrics(phInstalled: true) == [.ecMsCm, .waterTempC, .ph], "Verlauf: pH als dritte Kurve nur mit Sensor")
+check(SimpleHistoryRules.metrics(sensors: nil) == [.ecMsCm, .waterTempC], "Verlauf: ohne Sensorangaben nur die zwei festen Kurven")
+var onlyPh = MetricMap<SensorStatus>(); onlyPh[.ph] = .ok
+check(SimpleHistoryRules.metrics(sensors: onlyPh) == [.ecMsCm, .waterTempC, .ph], "Verlauf: pH als dritte Kurve nur mit Sensor")
 let phTh = SimpleHistoryRules.threshold(for: .ph, thresholds: thresholds, phGuard: guardBand)
 check(phTh?.min == 5.0 && phTh?.max == 7.0 && SimpleHistoryRules.threshold(for: .ecMsCm, thresholds: thresholds, phGuard: guardBand) == thresholds[.ecMsCm], "Verlauf: Band aus ph_guard, andere Kurven unverändert")
 check(SimpleHistoryRules.sentence(for: .ph, verdict: SimpleHistoryRules.verdict(value: 4.2, threshold: phTh)) == "Zuletzt zu sauer." && SimpleHistoryRules.sentence(for: .ph, verdict: .above) == "Zuletzt zu basisch.", "Verlauf: pH-Sätze")
@@ -188,5 +192,59 @@ check(SimpleHistoryRules.legend(for: .waterTempC, comfort: (nil, 26)) == "Grenze
 check(SimpleHistoryRules.plainValue(21.4, for: .waterTempC) == "21 °C" && SimpleHistoryRules.plainValue(1.58, for: .ecMsCm).contains("mS/cm"), "Verlauf: Wert in Alltagsschreibweise")
 check(HomeRules.goodHeadline == "Deinen Kräutern geht es gut", "Hauptaussage spricht von Kräutern")
 
+// M2: Klima und Licht sichtbar (nur mit gemeldetem Sensor)
+do {
+    let ok = healthy()
+    check(card(sum(ok), .airTempC)?.title == "Luft" && card(sum(ok), .airTempC)?.word == "angenehm", "Luft: Karte mit Sensor, angenehm")
+    check(card(sum(ok), .airTempC)?.valueText?.contains("°C") == true && card(sum(ok), .airTempC)?.valueText?.contains("%") == true, "Luft: Wert zeigt Temperatur und Feuchte")
+    var noAir = healthy(); noAir.sensorStatus[.airTempC] = .notInstalled; noAir.sensorStatus[.airHumidityPct] = .notInstalled
+    noAir.measurements.airTempC = nil; noAir.measurements.airHumidityPct = nil
+    check(card(sum(noAir), .airTempC) == nil && sum(noAir).level == .good, "Luft nicht verbaut: keine Karte, trotzdem gut")
+    var noAirStatus = healthy(); noAirStatus.sensorStatus[.airTempC] = nil; noAirStatus.sensorStatus[.airHumidityPct] = nil
+    check(card(sum(noAirStatus), .airTempC) == nil, "Luft ohne Sensorangabe (älteres Gerät): keine Karte")
+    var warm = healthy(); warm.alarms = [alarm("air_temp_C_high")]
+    check(card(sum(warm), .airTempC)?.word == "zu warm" && card(sum(warm), .airTempC)?.level == .notice, "Luft zu warm per Alarm")
+    check(sum(warm).items.count == 1 && sum(warm).headline == "Luft: zu warm", "Luftalarm wird nicht doppelt gezählt: \(sum(warm).headline)")
+    var dry = healthy(); dry.alarms = [alarm("air_humidity_pct_low")]
+    check(card(sum(dry), .airTempC)?.word == "zu trocken" && sum(dry).items.count == 1, "Luft zu trocken per Alarm, Karte deckt Feuchte ab")
+    var both = healthy(); both.alarms = [alarm("air_temp_C_high"), alarm("air_humidity_pct_low")]
+    check(card(sum(both), .airTempC)?.word == "zu warm und zu trocken", "Luft: beide Probleme in einer Karte")
+    var failAir = healthy(); failAir.sensorStatus[.airTempC] = .error; failAir.sensorStatus[.airHumidityPct] = .error
+    failAir.measurements.airTempC = nil; failAir.measurements.airHumidityPct = nil
+    check(card(sum(failAir), .airTempC)?.word == "keine Messung" && card(sum(failAir), .airTempC)?.level == .unknown, "Luft: Ausfall bleibt sichtbar")
+    var half = healthy(); half.sensorStatus[.airHumidityPct] = .error; half.measurements.airHumidityPct = nil; half.alarms = [alarm("sensor_error:air_humidity_pct")]
+    check(card(sum(half), .airTempC)?.word == "ein Wert fehlt" && sum(half).level == .notice, "Luft: fehlt nur ein Wert, Hinweis statt Stille")
+    var lightOff = healthy(); lightOff.sensorStatus[.lux] = .notInstalled; lightOff.measurements.lux = nil
+    check(card(sum(lightOff), .lux) == nil, "Licht nicht verbaut: keine Karte")
+    // Verlauf und Karten bleiben deckungsgleich
+    var all = MetricMap<SensorStatus>(); all[.ph] = .ok; all[.airTempC] = .ok; all[.airHumidityPct] = .ok; all[.lux] = .ok
+    check(SimpleHistoryRules.metrics(sensors: all) == [.ecMsCm, .waterTempC, .ph, .airTempC, .airHumidityPct, .lux], "Verlauf: alle Kurven mit allen Sensoren")
+    var climateOnly = MetricMap<SensorStatus>(); climateOnly[.airTempC] = .ok; climateOnly[.airHumidityPct] = .ok; climateOnly[.lux] = .notInstalled
+    check(SimpleHistoryRules.metrics(sensors: climateOnly) == [.ecMsCm, .waterTempC, .airTempC, .airHumidityPct], "Verlauf: Licht nicht verbaut, keine Lichtkurve")
+    for m in SimpleHistoryRules.metrics(sensors: all) {
+        let cardID = m == .airHumidityPct ? Metric.airTempC.rawValue : m.rawValue   // die Karte „Luft“ trägt die ID der Lufttemperatur
+        check(HomeRules.opensHistory(cardID: cardID), "Karte \(cardID) öffnet den Verlauf (\(m.rawValue) hat eine Kurve)")
+    }
+    check(!HomeRules.opensHistory(cardID: Metric.levelPct.rawValue), "Wasser hat keine Kurve")
+    check(SimpleHistoryRules.sentence(for: .airHumidityPct, verdict: .below) == "Zuletzt zu trocken." && SimpleHistoryRules.sentence(for: .lux, verdict: .below) == "Zuletzt zu dunkel.", "Verlauf: Sätze für Luft und Licht")
+    check(SimpleHistoryRules.legend(for: .airHumidityPct, comfort: (30, 85)) == "Grenzen: oben zu feucht, unten zu trocken", "Verlauf: Legende Luftfeuchte")
+    check(SimpleHistoryRules.plainValue(21.4, for: .airTempC) == "21 °C", "Verlauf: Lufttemperatur ohne Nachkommastelle")
+}
+
+// R1: „Stand vor X Min“
+do {
+    let now = Date(timeIntervalSince1970: 1_800_000_000)
+    check(HomeRules.staleText(since: nil, now: now) == nil, "Stand: nie Daten → nil")
+    check(HomeRules.staleText(since: now.addingTimeInterval(-20), now: now) == "Stand von gerade eben", "Stand: 20 s")
+    check(HomeRules.staleText(since: now.addingTimeInterval(5), now: now) == "Stand von gerade eben", "Stand: Zukunft wird geklemmt")
+    check(HomeRules.staleText(since: now.addingTimeInterval(-60), now: now) == "Stand vor 1 Min", "Stand: 60 s")
+    check(HomeRules.staleText(since: now.addingTimeInterval(-185), now: now) == "Stand vor 3 Min", "Stand: 185 s")
+    check(HomeRules.staleText(since: now.addingTimeInterval(-3_600), now: now) == "Stand vor 1 Std", "Stand: 1 Std")
+    check(HomeRules.staleText(since: now.addingTimeInterval(-5 * 3_600 - 59), now: now) == "Stand vor 5 Std", "Stand: 5 Std")
+    check(HomeRules.staleText(since: now.addingTimeInterval(-86_400), now: now) == "Stand vor 1 Tag", "Stand: 1 Tag")
+    check(HomeRules.staleText(since: now.addingTimeInterval(-3 * 86_400), now: now) == "Stand vor 3 Tagen", "Stand: 3 Tage")
+}
+
 print("\(checks - failures) von \(checks) Prüfungen ok")
 exit(failures == 0 ? 0 : 1)
+

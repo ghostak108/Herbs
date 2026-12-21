@@ -68,12 +68,18 @@ let fixtures: [String: Check] = [
         check(s.settingsRev == 7 && s.timezone == "Europe/Berlin", "settings Kopf")
         check(s.thresholds[.waterTempC]?.max == 26 && s.thresholds[.ph]?.min == nil, "Schwellwerte")
         check(s.thresholds[.levelPct]?.min == 20 && s.thresholds[.levelPct]?.max == nil, "Füllstand-Schwelle")
-        check(s.dosing.stepsPerMl == 1400 && s.hardLimits.maxCalibrationSteps == 5000, "Dosierung/hard_limits")
+        check(s.dosing.stepsPerMl == 140 && s.hardLimits.maxCalibrationSteps == 5000, "Dosierung/hard_limits")
+        check(s.dosing.calibrationSource == .factory && s.dosing.fertilizerName == "Herbs-Dünger" && s.dosing.factoryStepsPerMl == 140, "v1.3: Werkskalibrierung")
         check(s.schedules.circulation[0].days.count == 7 && s.schedules.dosing[0].days == [.mon, .wed, .fri], "Zeitpläne")
         check(s.schedules.circulation[0].cycle == nil, "ältere Geräte ohne cycle = Dauerbetrieb im Fenster")
         check(s.logging.intervalS == 10, "Logging")
     },
+    "rest/settings_user_calibration.json": model(DeviceSettings.self) { s in
+        check(s.dosing.calibrationSource == .user && s.dosing.stepsPerMl == 152.5 && s.dosing.fertilizerName == "Mein Dünger", "v1.3: Nutzerkalibrierung")
+        check(s.dosing.factoryStepsPerMl == 140, "Werkswert bleibt lesbar")
+    },
     "rest/settings_cycle.json": model(DeviceSettings.self) { s in
+        check(s.dosing.calibrationSource == nil && s.dosing.fertilizerName == nil && s.dosing.factoryStepsPerMl == nil, "älteres Gerät ohne v1.3-Felder")
         let row = s.schedules.circulation[0]
         check(row.cycle == CirculationCycle(onS: 900, offS: 4500), "cycle gelesen (on_s 900, off_s 4500)")
         check(row.startLocal == "06:00" && row.endLocal == "21:00", "Fenster mit Zyklus")
@@ -100,7 +106,7 @@ let fixtures: [String: Check] = [
     "rest/control_circulation_set.json": model(ControlRequest.self) { check($0.command == .circulationSet(.on), "circulation_set") },
     "rest/control_circulation_response.json": model(ControlResponse.self) { check($0.circulation?.on == true && $0.circulation?.mode == .on, "Ack") },
     "rest/control_dosing_start.json": model(ControlRequest.self) { check($0.command == .dosingStart(volumeMl: 2.5), "dosing_start") },
-    "rest/control_dosing_start_response.json": model(ControlResponse.self) { check($0.jobId == "d-0043" && $0.estimatedDurationS == 25, "Job") },
+    "rest/control_dosing_start_response.json": model(ControlResponse.self) { check($0.jobId == "d-0043" && $0.estimatedDurationS == 3.5, "Job") },
     "rest/control_dosing_stop.json": model(ControlRequest.self) { check($0.command == .dosingStop, "dosing_stop") },
     "rest/control_dosing_stop_response.json": model(ControlResponse.self) { check($0.dosedMl == 1.1, "dosed_ml") },
     "rest/control_dosing_calibrate.json": model(ControlRequest.self) { check($0.command == .dosingCalibrate(steps: 2000), "dosing_calibrate") },
@@ -134,6 +140,28 @@ let fixtures: [String: Check] = [
         check(s.measurements.ph == 6.1 && s.sensorStatus[.ph] == .ok, "pH mit Wert")
         check(s.autoDosing?.state == .waitingMix && s.autoDosing?.reason == nil && s.autoDosing?.nextCheckUtc != nil, "waiting_mix")
         check(s.autoDosing?.dosedTodayMl == 7.0 && s.autoDosing?.lastDoseUtc != nil, "heute / zuletzt")
+    },
+    "rest/state_climate.json": model(DeviceState.self) { s in
+        check(s.measurements.airPressureHpa == 1013.2 && s.sensorStatus[.airPressureHpa] == .ok, "v1.4: Luftdruck mit Wert")
+        check(s.measurements.waterLevelPct == 64 && s.sensorStatus[.waterLevelPct] == .ok && s.measurements.levelPct == 78, "v1.4: Wasserstand stufenlos, Schwimmer bleibt")
+        check(s.climate?.state == .idle && s.climate?.reason == nil && s.climate?.effect == ClimateEffect.none, "climate idle")
+        check(s.measurements[.airPressureHpa] == 1013.2 && Metric.airPressureHpa.unit == "hPa" && Metric.waterLevelPct.unit == "%", "Metric-Zugriff und Einheit")
+    },
+    "rest/state_climate_blocked.json": model(DeviceState.self) { s in
+        check(s.climate?.state == .blocked && s.climate?.reason == .dryRunProtection, "climate blocked (dry_run_protection)")
+    },
+    "rest/state_climate_sensor_error.json": model(DeviceState.self) { s in
+        check(s.measurements.airPressureHpa == nil && s.sensorStatus[.airPressureHpa] == .error, "Sensor ausgefallen: Wert nil, Status error")
+        check(s.measurements.waterLevelPct == nil && s.sensorStatus[.waterLevelPct] == .notInstalled, "Wasserstand ohne Sensor: not_installed")
+        check(s.climate?.state == .off && s.climate?.reason == .sensorMissing, "climate off (sensor_missing)")
+    },
+    "rest/settings_climate.json": model(DeviceSettings.self) { s in
+        check(s.climateControl == ClimateSettings(enabled: true), "climate_control enabled")
+        check(s.thresholds[.airPressureHpa]?.min == nil && s.thresholds[.waterLevelPct] != nil, "Schwellen der neuen Felder (null)")
+        var patch = SettingsPatch(settingsRev: s.settingsRev)
+        patch.setClimateControlEnabled(false)
+        let built = try? JSONValue(encoding: patch)
+        check(built == .object(["settings_rev": .number(Double(s.settingsRev)), "climate_control": .object(["enabled": .bool(false)])]), "Patch climate_control.enabled")
     },
     "rest/state_auto_blocked.json": model(DeviceState.self) { s in
         check(s.autoDosing?.state == .blocked && s.autoDosing?.reason == .phOutOfRange && s.autoDosing?.nextCheckUtc == nil, "blocked ph_out_of_range")
@@ -235,7 +263,7 @@ do {
 
     // Dosierung: Erfolg, danach Prüfungen in der Reihenfolge der API.md
     let started = try await mock.control(dosing(2.5))
-    check(started.accepted && started.jobId != nil && started.estimatedDurationS == 25, "dosing_start")
+    check(started.accepted && started.jobId != nil && abs((started.estimatedDurationS ?? 0) - 3.5) < 1e-9, "dosing_start: 2,5 ml × 140 Schritte × 10 ms = 3,5 s")
     await expectError("dosing_busy", status: 409, "zweite Dosierung während Lauf") { _ = try await mock.control(dosing(1)) }
     clock.advance(26)
     let finished = try await mock.state()
@@ -353,10 +381,90 @@ do {
     // Kalibrierlauf
     let cal = makeMock(TestClock(wednesdayNoon))
     let calibration = try await cal.control(ControlRequest(command: .dosingCalibrate(steps: 2000)))
-    check(calibration.accepted && calibration.jobId != nil, "Kalibrierlauf")
+    check(calibration.accepted && calibration.jobId != nil && abs((calibration.estimatedDurationS ?? 0) - 20) < 1e-9, "Kalibrierlauf: 2000 Schritte × 10 ms = 20 s")
     await expectError("validation_failed", status: 422, "zu viele Schritte") { _ = try await cal.control(ControlRequest(command: .dosingCalibrate(steps: 6000))) }
+
+    // v1.3: Quelle der Kalibrierung (Entscheidung 1 = 10 ms je Schritt; Freigabe Noah 2026-12-20)
+    let src = makeMock(TestClock(wednesdayNoon))
+    var cur = try await src.settings()
+    check(cur.dosing.calibrationSource == .factory && cur.dosing.fertilizerName == "Herbs-Dünger" && cur.dosing.factoryStepsPerMl == 140, "Mock startet mit Werkskalibrierung")
+    var userPatch = SettingsPatch(settingsRev: cur.settingsRev)
+    userPatch.setStepsPerMl(152.5)
+    cur = try await src.updateSettings(userPatch)
+    check(cur.dosing.calibrationSource == .user && cur.dosing.factoryStepsPerMl == 140, "neuer Wert → Quelle user, Werkswert bleibt")
+    var backPatch = SettingsPatch(settingsRev: cur.settingsRev)
+    backPatch.setStepsPerMl(cur.dosing.factoryStepsPerMl ?? 0)
+    cur = try await src.updateSettings(backPatch)
+    check(cur.dosing.calibrationSource == .factory && cur.dosing.stepsPerMl == 140, "Werkswert zurückschreiben → Quelle factory")
+    var namePatch = SettingsPatch(settingsRev: cur.settingsRev)
+    namePatch.setFertilizerName("Mein Dünger")
+    cur = try await src.updateSettings(namePatch)
+    check(cur.dosing.fertilizerName == "Mein Dünger" && cur.dosing.calibrationSource == .factory, "Name änderbar, Quelle bleibt")
+    var longName = SettingsPatch(settingsRev: cur.settingsRev)
+    longName.setFertilizerName(String(repeating: "x", count: 41))
+    await expectError("validation_failed", status: 422, "Name über 40 Zeichen") { _ = try await src.updateSettings(longName) }
+    var readonly = SettingsPatch(settingsRev: cur.settingsRev)
+    readonly.set(["dosing", "calibration_source"], to: .string("user"))
+    await expectError("validation_failed", status: 422, "calibration_source nur lesbar") { _ = try await src.updateSettings(readonly) }
+    var readonly2 = SettingsPatch(settingsRev: cur.settingsRev)
+    readonly2.set(["dosing", "factory_steps_per_ml"], to: .number(1))
+    await expectError("validation_failed", status: 422, "factory_steps_per_ml nur lesbar") { _ = try await src.updateSettings(readonly2) }
+    let dec = try APICoding.decoder().decode(DosingSettings.self, from: Data(#"{"steps_per_ml":1,"calibration_source":"neu","max_single_ml":1,"max_per_hour_ml":1,"min_interval_s":0,"require_circulation":false}"#.utf8))
+    check(dec.calibrationSource == .unknown, "unbekannte Quelle → unknown")
 } catch {
     check(false, "Mock-Test abgebrochen: \(error)")
+}
+
+// MARK: 2b. Klima und Licht (API v1.4)
+
+print("2b. Klima (v1.4)")
+do {
+    let mock = makeMock(TestClock(wednesdayNoon))
+    let s0 = try await mock.state()
+    check(s0.sensorStatus[.airPressureHpa] == .ok && (900...1100).contains(s0.measurements.airPressureHpa ?? 0), "Luftdruck plausibel (hPa)")
+    check(s0.sensorStatus[.waterLevelPct] == .notInstalled && s0.measurements.waterLevelPct == nil, "Ultraschall standardmäßig nicht verbaut")
+    check(s0.climate?.state == .off && s0.climate?.reason == .disabled, "ohne climate_control: off/disabled")
+    let s0settings = try await mock.settings()
+    check(s0settings.climateControl == nil, "Standard: climate_control fehlt (älteres Gerät)")
+
+    await mock.setWaterLevelInstalled(true)
+    let s1 = try await mock.state()
+    check(s1.sensorStatus[.waterLevelPct] == .ok && (0...100).contains(s1.measurements.waterLevelPct ?? -1), "Wasserstand stufenlos 0–100")
+
+    // Einschalten per PUT, Zustand folgt; kein Eingriff (Regel erst M3).
+    var patch = SettingsPatch(settingsRev: try await mock.settings().settingsRev)
+    patch.setClimateControlEnabled(true)
+    let saved = try await mock.updateSettings(patch)
+    check(saved.climateControl == ClimateSettings(enabled: true), "climate_control gespeichert")
+    let s2 = try await mock.state()
+    check(s2.climate?.state == .idle && s2.climate?.reason == nil, "idle bei Sensor ok")
+
+    // Tank leer: Schwimmer und Wasserstand 0, Klima pausiert wegen Trockenlaufschutz.
+    await mock.setFault(.tankEmpty, enabled: true)
+    let s3 = try await mock.state()
+    check(s3.measurements.levelPct == 0 && s3.measurements.waterLevelPct == 0, "Tank leer: beide 0")
+    check(s3.climate?.state == .blocked && s3.climate?.reason == .dryRunProtection, "blocked/dry_run_protection")
+    await mock.setFault(.tankEmpty, enabled: false)
+
+    // Sensor ausgefallen: Wert nil, Status error, Alarm, Klima aus.
+    await mock.setFault(.sensorError(.airPressureHpa), enabled: true)
+    let s4 = try await mock.state()
+    check(s4.measurements.airPressureHpa == nil && s4.sensorStatus[.airPressureHpa] == .error, "Luftdruck: Sensor ausgefallen")
+    check(s4.alarms.contains { $0.code == "sensor_error:air_pressure_hpa" }, "Alarm sensor_error:air_pressure_hpa")
+    await mock.setFault(.sensorError(.airPressureHpa), enabled: false)
+    await mock.setFault(.sensorError(.airTempC), enabled: true)
+    let s5 = try await mock.state()
+    check(s5.climate?.state == .off && s5.climate?.reason == .sensorMissing, "Temperatursensor aus → Klima off/sensor_missing")
+    await mock.setFault(.sensorError(.airTempC), enabled: false)
+
+    // Ohne BME280: alles not_installed, Werte nil.
+    await mock.setClimateSensorInstalled(false)
+    let s6 = try await mock.state()
+    check([Metric.airTempC, .airHumidityPct, .airPressureHpa].allSatisfy { s6.sensorStatus[$0] == .notInstalled && s6.measurements[$0] == nil }, "ohne Klimasensor: not_installed")
+
+    // Verlauf bleibt wie bisher (neue Felder nur auf Anfrage), Wasserstand ohne Sensor leer.
+    let hist = try await makeMock(TestClock(wednesdayNoon)).history(from: wednesdayNoon.addingTimeInterval(-3600), to: wednesdayNoon, resolution: nil, fields: nil)
+    check(!hist.fields.contains("air_pressure_hpa") && !hist.fields.contains("water_level_pct"), "Standardverlauf unverändert")
 }
 
 // MARK: 3. Live-Kanal

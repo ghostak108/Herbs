@@ -7,6 +7,7 @@ struct HomeView: View {
 
     @ScaledMetric(relativeTo: .body) private var cardMinWidth: CGFloat = 260
     @State private var stageOffset = StageOffset()
+    @State private var navigator = StageNavigator()
 
     var body: some View {
         Group {
@@ -40,7 +41,7 @@ struct HomeView: View {
         let page = geo.size.height + top + bottom
         #if os(iOS)
         // iOS: UIKit-Scroll-Container mit einem einzigen Einrast-Mechanismus (`StageScroller`).
-        StageScroller(pageHeight: page, offset: stageOffset) {
+        StageScroller(pageHeight: page, offset: stageOffset, navigator: navigator) {
             pageContent(summary, state: state, top: top, bottom: bottom, page: page).environment(app)
         }
         .ignoresSafeArea()
@@ -60,6 +61,7 @@ struct HomeView: View {
                 hero(summary, bottomInset: bottom).frame(height: page)
 
                 VStack(spacing: 16) {
+                    StageLink(title: "Zur Bühne", symbol: "chevron.compact.up", toValues: false, navigator: navigator)
                     // Weitere Alarme ohne eigene Karte (z. B. Speicherkarte); alles andere steht in seiner Karte.
                     ForEach(Array(summary.items.dropFirst().filter { $0.cardID == nil }.enumerated()), id: \.offset) { _, item in
                         HerbsCard(ornament: false) {
@@ -108,7 +110,7 @@ struct HomeView: View {
         HerbsCard {
             VStack(alignment: .leading, spacing: 8) {
                 Label("Automatisch düngen", systemImage: "leaf.fill")
-                    .font(.herbsCardTitle).foregroundStyle(HydroColors.ink)
+                    .herbsCardTitleStyle().foregroundStyle(HydroColors.ink)
                 StatusBadge(badgeLevel(notice.level), notice.title)
                 if let detail = notice.detail { Text(detail).font(.hydroBody).foregroundStyle(HydroColors.ink) }
             }
@@ -132,7 +134,8 @@ struct HomeView: View {
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: .infinity)
                     .softChange(summary.headline)
-                StatusBadge(badgeLevel(summary.level), badgeText(summary.level))
+                // E4: Bei „gut“ sagt die Überschrift schon alles; die Pille bliebe eine Wiederholung.
+                if summary.level != .good { StatusBadge(badgeLevel(summary.level), badgeText(summary.level)) }
                 if let hint = summary.hint {
                     Text(hint)
                         .font(.hydroBody)
@@ -140,6 +143,7 @@ struct HomeView: View {
                         .multilineTextAlignment(.center)
                         .frame(maxWidth: .infinity)
                 }
+                if app.connection == .disconnected { StaleLabel(since: app.lastDataAt).frame(maxWidth: .infinity) }
             }
             .padding(14)
             .background(HerbsColors.paper, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
@@ -150,13 +154,8 @@ struct HomeView: View {
             .frame(maxWidth: 720)
             .staggeredAppear(index: 0)
 
-            VStack(spacing: 2) {
-                Image(systemName: "chevron.compact.down")
-                Text("Werte ansehen")
-            }
-            .font(.herbsOverline).foregroundStyle(HydroColors.inkSecondary)
-            .padding(.top, 12).padding(.bottom, bottomInset + 8)
-            .accessibilityHidden(true)
+            StageLink(title: "Werte ansehen", symbol: "chevron.compact.down", toValues: true, navigator: navigator)
+                .padding(.top, 4).padding(.bottom, bottomInset)
         }
     }
 
@@ -167,6 +166,31 @@ struct HomeView: View {
         case .action: "Jetzt handeln"
         case .unknown: "Stand unbekannt"
         }
+    }
+}
+
+/// Knopf zum Seitenwechsel der Startseite („Werte ansehen“ unten an der Bühne, „Zur Bühne“ oben in den Werten): mindestens 44 pt hoch,
+/// springt über `StageNavigator` auf die Ruhelage, ohne Layout oder Scrollposition sonst zu verändern. Am Mac (Trackpad) nur Hinweistext.
+private struct StageLink: View {
+    let title: String, symbol: String, toValues: Bool
+    let navigator: StageNavigator
+
+    private var label: some View {
+        VStack(spacing: 2) { Image(systemName: symbol); Text(title) }
+            .font(.herbsOverline).foregroundStyle(HydroColors.inkSecondary)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .contentShape(Rectangle())
+    }
+
+    var body: some View {
+        #if os(iOS)
+        Button { navigator.go?(toValues) } label: { label }
+            .buttonStyle(.plain)
+            .accessibilityLabel(title)
+            .accessibilityHint(toValues ? "Springt zu den Messwerten" : "Springt zurück nach oben")
+        #else
+        label.accessibilityHidden(true)
+        #endif
     }
 }
 
@@ -191,8 +215,8 @@ private struct HomeCardView: View {
     var body: some View {
         HerbsCard(symbol: card.symbol, accent: accent) {
             VStack(alignment: .leading, spacing: 10) {
-                Label(card.title, systemImage: card.symbol)
-                    .font(.herbsCardTitle)
+                Label { Text(card.title) } icon: { ClimateGlyph(symbol: card.symbol, cardID: card.id, value: card.valueText) }
+                    .herbsCardTitleStyle()
                     .foregroundStyle(HydroColors.ink)
                 StatusBadge(badgeLevel(card.level), card.word)
                 if let value = card.valueText {

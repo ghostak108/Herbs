@@ -23,7 +23,7 @@ let ab = p(ev("dosing_finished", ["dosed_ml": .number(0), "aborted": .bool(true)
 check(ab.title == "Dosierung abgebrochen" && ab.tone == .warning, "abgebrochen")
 check(p(ev("circulation_changed", ["on": .bool(true), "mode": .string("on"), "reason": .string("manual")])).title == "Tauchpumpe eingeschaltet", "Pumpe an")
 check(p(ev("circulation_changed", ["on": .bool(false), "mode": .string("auto")])).detail == "Modus: Zeitplan", "Pumpe aus, auto")
-check(p(ev("settings_changed", ["settings_rev": .number(8)])).detail == "Revision 8", "settings_changed")
+check(p(ev("settings_changed", ["settings_rev": .number(8)])).detail == nil, "settings_changed (E4: ohne Revisionsnummer)")
 check(p(ev("failsafe_entered")).tone == .critical && p(ev("failsafe_left")).tone == .good, "Failsafe")
 check(p(ev("etwas_neues")).title == "Ereignis: etwas_neues", "unbekannter Typ")
 

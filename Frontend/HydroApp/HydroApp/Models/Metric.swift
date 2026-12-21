@@ -9,6 +9,10 @@ nonisolated enum Metric: String, CaseIterable, Codable, Sendable, Hashable, Iden
     case ecMsCm = "ec_mS_cm"
     case ph
     case levelPct = "level_pct"
+    /// Additiv seit API v1.4 (BME280).
+    case airPressureHpa = "air_pressure_hpa"
+    /// Additiv seit API v1.4 (Ultraschall, optional); `levelPct` bleibt der Schwimmer.
+    case waterLevelPct = "water_level_pct"
 
     var id: String { rawValue }
 
@@ -22,6 +26,8 @@ nonisolated enum Metric: String, CaseIterable, Codable, Sendable, Hashable, Iden
         case .ecMsCm: "Leitfähigkeit (EC)"
         case .ph: "pH-Wert"
         case .levelPct: "Füllstand"
+        case .airPressureHpa: "Luftdruck"
+        case .waterLevelPct: "Wasserstand"
         }
     }
 
@@ -29,8 +35,9 @@ nonisolated enum Metric: String, CaseIterable, Codable, Sendable, Hashable, Iden
     var unit: String {
         switch self {
         case .airTempC, .waterTempC: "°C"
-        case .airHumidityPct, .levelPct: "%"
+        case .airHumidityPct, .levelPct, .waterLevelPct: "%"
         case .lux: "lx"
+        case .airPressureHpa: "hPa"
         case .ecMsCm: "mS/cm"
         case .ph: ""
         }

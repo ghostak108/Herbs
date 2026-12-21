@@ -67,6 +67,10 @@ actor MockDeviceClient: DeviceClient {
     private var pinAttempts = 0
     private let bootDate: Date
     private var phInstalled = false
+    /// API v1.4: BME280 (Temperatur, Feuchte, Luftdruck) verbaut (Standard ja) und Ultraschall-Wasserstand (Standard nein, optional).
+    private var climateSensorInstalled = true
+    private var luxInstalled = true
+    private var waterLevelInstalled = false
     private var lastAutoDoseEnd: Date?
     private var autoDoseEnds: [Date] = []
     private var autoDecision: AutoDosingDecision?
@@ -130,6 +134,28 @@ actor MockDeviceClient: DeviceClient {
     /// pH-Sensor „verbaut“ (Standard: nicht verbaut, wie bisher).
     func setPhInstalled(_ installed: Bool) { phInstalled = installed }
 
+    /// Klimasensor BME280 „verbaut“ (Standard: ja). Aus: Lufttemperatur, Luftfeuchte und Luftdruck `not_installed`.
+    func setClimateSensorInstalled(_ installed: Bool) { climateSensorInstalled = installed }
+
+    /// Lichtsensor BH1750 „verbaut“ (Standard: ja). Aus: `lux` ist `not_installed`.
+    func setLuxInstalled(_ installed: Bool) { luxInstalled = installed }
+
+    /// Ultraschall-Wasserstand „verbaut“ (Standard: nein, wie ein Gerät ohne Pos. 21).
+    func setWaterLevelInstalled(_ installed: Bool) { waterLevelInstalled = installed }
+
+    /// Klimaautomatik an/aus (Standard: fehlt wie bei einem älteren Gerät). Nur für Tests und Vorschau.
+    func setClimateControl(_ settings: ClimateSettings?) { store.climateControl = settings }
+
+    private func isInstalled(_ metric: Metric) -> Bool {
+        switch metric {
+        case .ph: phInstalled
+        case .airTempC, .airHumidityPct, .airPressureHpa: climateSensorInstalled
+        case .waterLevelPct: waterLevelInstalled
+        case .lux: luxInstalled
+        default: true
+        }
+    }
+
     /// Auto-Düngung und pH-Sperre einschalten (Standard: fehlt wie bei einem älteren Gerät). Nur für Tests und Vorschau.
     func setAutoDosing(_ settings: AutoDosingSettings?, phGuard: PhGuard? = nil) {
         store.autoDosing = settings
@@ -181,7 +207,7 @@ actor MockDeviceClient: DeviceClient {
         var res = roundUp(max(resolution ?? Int((span / 500).rounded(.up)), interval))
         if span / Double(res) > 1000 { res = roundUp(Int((span / 1000).rounded(.up))) }
 
-        let requested = fields ?? Metric.allCases.filter { $0 != .ph }
+        let requested = fields ?? Metric.allCases.filter { $0 != .ph && $0 != .airPressureHpa && $0 != .waterLevelPct }
         let count = Int((span / Double(res)).rounded(.up))
         var points: [HistoryPoint] = []
         points.reserveCapacity(count)
@@ -225,6 +251,12 @@ actor MockDeviceClient: DeviceClient {
         guard patch.settingsRev == store.settingsRev else {
             throw DeviceError.api(409, "rev_conflict", message: "settings_rev passt nicht zur Revision im Gerät.", settings: store)
         }
+        // v1.3: Quelle und Werkswert sind nur lesbar (422), wie `hard_limits`.
+        if case .object(let dosingChanges)? = patch.changes["dosing"],
+           dosingChanges["calibration_source"] != nil || dosingChanges["factory_steps_per_ml"] != nil {
+            throw DeviceError.api(422, "validation_failed", message: "Quelle und Werkswert sind nur lesbar.",
+                                  details: ["field": .string("dosing")])
+        }
         var merged = try JSONValue(encoding: store)
         merged = MockDeviceClient.mergePatch(merged, into: .object(patch.changes))
         let candidate: DeviceSettings
@@ -235,6 +267,11 @@ actor MockDeviceClient: DeviceClient {
         }
         if let problem = validate(candidate) { throw problem }
         var accepted = candidate
+        // v1.3: neuer `steps_per_ml` = Nutzerwert; genau der Werkswert setzt „Werk“ zurück (ohne eigenen Befehl).
+        if accepted.dosing.stepsPerMl != store.dosing.stepsPerMl, accepted.dosing.calibrationSource != nil {
+            let isFactory = accepted.dosing.factoryStepsPerMl == accepted.dosing.stepsPerMl
+            accepted.dosing.calibrationSource = isFactory ? .factory : .user
+        }
         accepted.settingsRev = store.settingsRev + 1
         store = accepted
         appendEvent("settings_changed", at: now, ["settings_rev": .number(Double(accepted.settingsRev))])
@@ -262,7 +299,7 @@ actor MockDeviceClient: DeviceClient {
         case .dosingStart(let ml):
             try validateDosing(volumeMl: ml, now: now)
             jobCounter += 1
-            let duration = ml * 10 // 10 s je ml: bei 2,5 ml 25 s wie im Beispiel aus API.md (Mock-Annahme)
+            let duration = pumpSeconds(forMl: ml)
             let id = String(format: "d-%04d", jobCounter)
             job = Job(id: id, isCalibration: false, start: now, end: now.addingTimeInterval(duration), volumeMl: ml)
             appendEvent("dosing_started", at: now, ["job_id": .string(id), "volume_ml": .number(ml), "source": .string("app")])
@@ -288,7 +325,7 @@ actor MockDeviceClient: DeviceClient {
             // Kalibrierlauf prüft nur die Schrittgrenze und die Punkte 6 bis 8.
             try checkBusyCirculationLevel(now: now)
             jobCounter += 1
-            let duration = Double(steps) / 200 // Mock-Annahme: 200 Schritte/s
+            let duration = Double(steps) * MockDeviceClient.secondsPerStep
             let id = String(format: "d-%04d", jobCounter)
             job = Job(id: id, isCalibration: true, start: now, end: now.addingTimeInterval(duration), volumeMl: 0)
             appendEvent("dosing_started", at: now, ["job_id": .string(id), "volume_ml": .number(0), "source": .string("calibration")])
@@ -381,7 +418,8 @@ actor MockDeviceClient: DeviceClient {
                            uptimeS: Int(now.timeIntervalSince(bootDate)),
                            measurements: measurements, sensorStatus: status,
                            actuators: Actuators(circulation: circulation, dosing: dosing),
-                           autoDosing: autoDosingState(now: now), alarms: alarms, device: health)
+                           autoDosing: autoDosingState(now: now), climate: climateState(measurements, status, now: now),
+                           alarms: alarms, device: health)
     }
 
     /// Messwerte und Sensorstatus zum Zeitpunkt `now` (ohne Seiteneffekte).
@@ -389,13 +427,13 @@ actor MockDeviceClient: DeviceClient {
         var measurements = Measurements()
         var status = MetricMap<SensorStatus>()
         for metric in Metric.allCases {
-            if metric == .ph && !phInstalled {
+            if !isInstalled(metric) {
                 status[metric] = .notInstalled
             } else if faults.contains(.sensorError(metric)) {
                 status[metric] = .error
             } else {
                 status[metric] = faults.contains(.staleSensor(metric)) ? .stale : .ok
-                let value = (metric == .levelPct && faults.contains(.tankEmpty)) ? 0 : measuredValue(metric, at: now)
+                let value = ((metric == .levelPct || metric == .waterLevelPct) && faults.contains(.tankEmpty)) ? 0 : measuredValue(metric, at: now)
                 switch metric {
                 case .airTempC: measurements.airTempC = value
                 case .airHumidityPct: measurements.airHumidityPct = value
@@ -404,10 +442,22 @@ actor MockDeviceClient: DeviceClient {
                 case .ecMsCm: measurements.ecMsCm = value
                 case .ph: measurements.ph = value
                 case .levelPct: measurements.levelPct = value
+                case .airPressureHpa: measurements.airPressureHpa = value
+                case .waterLevelPct: measurements.waterLevelPct = value
                 }
             }
         }
         return (measurements, status)
+    }
+
+    /// Klimazustand (API v1.4). **Ohne Regel**: der Mock meldet nur `off` oder `idle` oder `blocked` und greift nie ein
+    /// (`adjusting` und Pumpenzyklus-Anpassung kommen erst mit Schritt M3 und Noahs Regelzahlen).
+    private func climateState(_ m: Measurements, _ status: MetricMap<SensorStatus>, now: Date) -> ClimateState {
+        let sensorsOk = status[.airTempC] == .ok && status[.airHumidityPct] == .ok
+        if !sensorsOk { return ClimateState(state: .off, reason: .sensorMissing, effect: ClimateEffect.none) }
+        if store.climateControl?.enabled != true { return ClimateState(state: .off, reason: .disabled, effect: ClimateEffect.none) }
+        if levelIsEmpty(now) { return ClimateState(state: .blocked, reason: .dryRunProtection, effect: ClimateEffect.none) }
+        return ClimateState(state: .idle, reason: nil, effect: ClimateEffect.none)
     }
 
     /// Rohsignal plus Wirkung des Mocks: Dünger hebt den EC an (nur mit Auto-Düngung), pH-Störung.
@@ -451,7 +501,7 @@ actor MockDeviceClient: DeviceClient {
         if let ml = decision.doseMl, (try? validateDosing(volumeMl: ml, now: now)) != nil {
             jobCounter += 1
             let id = String(format: "d-%04d", jobCounter)
-            job = Job(id: id, isCalibration: false, start: now, end: now.addingTimeInterval(ml * 10), volumeMl: ml, isAuto: true)
+            job = Job(id: id, isCalibration: false, start: now, end: now.addingTimeInterval(pumpSeconds(forMl: ml)), volumeMl: ml, isAuto: true)
             appendEvent("auto_dose_started", at: now, ["job_id": .string(id), "volume_ml": .number(ml), "ec_mS_cm": .number(m.ecMsCm ?? 0)])
         } else if decision.doseMl != nil {
             decision = .init(state: .blocked, reason: .rateLimit, nextCheck: nil, doseMl: nil)
@@ -534,6 +584,14 @@ actor MockDeviceClient: DeviceClient {
     }
 
     // MARK: Dosierung: die Prüfungen der Firmware (API.md Abschnitt 6, in dieser Reihenfolge)
+
+    /// Entscheidung 1 (Noah, 2026-12-20): 1 Schritt = 10 ms Pumpenlaufzeit (`API.md` Abschnitt 6).
+    static let secondsPerStep = 0.01
+
+    /// Laufzeit für `ml` bei der aktuellen Kalibrierung (Schritte = ml × `steps_per_ml`).
+    private func pumpSeconds(forMl ml: Double) -> Double {
+        ml * max(store.dosing.stepsPerMl, 0) * MockDeviceClient.secondsPerStep
+    }
 
     private func validateDosing(volumeMl ml: Double, now: Date) throws {
         let settings = store.dosing
@@ -644,6 +702,7 @@ actor MockDeviceClient: DeviceClient {
         if s.dosing.maxSingleMl <= 0 || s.dosing.maxSingleMl > s.hardLimits.maxSingleMl { return fail("dosing.max_single_ml", "Außerhalb der Hardgrenze.") }
         if s.dosing.maxPerHourMl <= 0 || s.dosing.maxPerHourMl > s.hardLimits.maxPerHourMl { return fail("dosing.max_per_hour_ml", "Außerhalb der Hardgrenze.") }
         if s.dosing.stepsPerMl < 0 { return fail("dosing.steps_per_ml", "Darf nicht negativ sein.") }
+        if (s.dosing.fertilizerName?.count ?? 0) > 40 { return fail("dosing.fertilizer_name", "Höchstens 40 Zeichen.") }
         if s.dosing.minIntervalS < 0 { return fail("dosing.min_interval_s", "Darf nicht negativ sein.") }
         if s.logging.intervalS < 1 { return fail("logging.interval_s", "Mindestens 1 s.") }
         for (metric, t) in s.thresholds.values {
@@ -716,6 +775,11 @@ actor MockDeviceClient: DeviceClient {
             return round1(21 + drift + noise(date, salt: 4) * 0.1)
         case .ecMsCm: return ((1.6 + 0.2 * sin(2 * .pi * t / (86_400 * 3.1)) + noise(date, salt: 7) * 0.02) * 100).rounded() / 100
         case .ph: return round1(MockAutoDosingPlaceholders.phBase * 10 + 1.5 * sin(2 * .pi * t / (86_400 * 1.7))) / 10 // Platzhalter, nicht gemessen
+        case .airPressureHpa: return round1(1013 + 6 * sin(2 * .pi * t / (86_400 * 3.7)) + noise(date, salt: 8) * 0.2)
+        case .waterLevelPct:
+            // Sägezahn wie `levelPct`, aber stufenlos: sinkt in 4 Tagen von 100 auf 30 %, danach Nachfüllen.
+            let phase = (t / (4 * 86_400)).truncatingRemainder(dividingBy: 1)
+            return (100 - 70 * phase).rounded()
         case .levelPct:
             // Sägezahn: sinkt in 5 Tagen von 100 auf 20 %, danach Nachfüllen.
             let phase = (t / (5 * 86_400)).truncatingRemainder(dividingBy: 1)
@@ -725,7 +789,7 @@ actor MockDeviceClient: DeviceClient {
 
     /// Ausfälle in den Verlaufsdaten: tägliche EC-Lücke 03:00–03:25 UTC, alle 7 Tage Neustart-Lücke 12:00–12:20 UTC.
     private func hasData(_ metric: Metric, at date: Date) -> Bool {
-        if metric == .ph { return phInstalled }
+        if !isInstalled(metric) { return false }
         let secondOfDay = date.timeIntervalSince1970.truncatingRemainder(dividingBy: 86_400)
         let dayIndex = Int((date.timeIntervalSince1970 / 86_400).rounded(.down))
         if dayIndex % 7 == 3, (43_200..<44_400).contains(secondOfDay) { return false }
@@ -758,7 +822,8 @@ actor MockDeviceClient: DeviceClient {
                 .ph: Threshold(min: nil, max: nil), .levelPct: Threshold(min: 20, max: nil),
                 .lux: Threshold(min: nil, max: nil),
             ]),
-            dosing: DosingSettings(stepsPerMl: 1400, maxSingleMl: 5, maxPerHourMl: 15, minIntervalS: 60, requireCirculation: true),
+            dosing: DosingSettings(stepsPerMl: 140, maxSingleMl: 5, maxPerHourMl: 15, minIntervalS: 60, requireCirculation: true,
+                                   calibrationSource: .factory, fertilizerName: "Herbs-Dünger", factoryStepsPerMl: 140),
             hardLimits: HardLimits(maxSingleMl: 10, maxPerHourMl: 30, maxCalibrationSteps: 5000),
             schedules: Schedules(
                 circulation: [CirculationSchedule(id: "c1", enabled: true, days: Weekday.week, startLocal: "06:00", endLocal: "22:00")],

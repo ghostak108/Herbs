@@ -27,3 +27,11 @@ extension Font {
     static let herbsCardTitle = Font.system(.headline, design: .serif, weight: .semibold)
     static let herbsButton = Font.system(.callout, weight: .medium)
 }
+
+extension View {
+    /// Kartenüberschrift: `herbsCardTitle`, bei den größten Schriftstufen auf etwa 33 pt gedeckelt, damit sie
+    /// kleiner bleibt als der Seitentitel (der ist in `HerbsNavigationBar` auf 40 pt gedeckelt). Bis `xxxLarge` unverändert.
+    func herbsCardTitleStyle() -> some View {
+        font(.herbsCardTitle).dynamicTypeSize(...DynamicTypeSize.accessibility2)
+    }
+}

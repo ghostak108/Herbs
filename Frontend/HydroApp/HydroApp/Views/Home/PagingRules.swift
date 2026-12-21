@@ -29,6 +29,9 @@ enum PagingRules {
         return toValues ? pageHeight : 0
     }
 
+    /// Ruhelage, die ein Knopf direkt ansteuert (ohne Wisch): exakt Bühne (0) oder Werte (`pageHeight`). Damit gilt die Ruhe-Invariante auch hier.
+    static func restOffset(toValues: Bool, pageHeight: CGFloat) -> CGFloat { toValues ? max(pageHeight, 0) : 0 }
+
     /// Korrektur, wenn die Bewegung in Ruhe zwischen den Seiten endet (z. B. Finger unterbricht die Animation):
     /// Ziel = nähere Seite, `nil` = nichts zu tun (auf einer Seite, in den Werten oder im Gummiband oben).
     static func restCorrection(offset: CGFloat, pageHeight: CGFloat) -> CGFloat? {

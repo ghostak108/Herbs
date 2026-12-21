@@ -14,9 +14,8 @@ struct SimpleHistoryView: View {
         _model = State(initialValue: model)
     }
 
-    /// Das Gerät meldet einen pH-Sensor (nicht „nicht verbaut“): dann gibt es die dritte Kurve.
-    private var phInstalled: Bool { PhRules.isInstalled(app.state?.sensorStatus[.ph]) }
-    private var metrics: [Metric] { SimpleHistoryRules.metrics(phInstalled: phInstalled) }
+    /// Kurven nach gemeldeten Sensoren: pH, Lufttemperatur, Luftfeuchte und Licht gibt es nur, wenn das Gerät den Sensor meldet.
+    private var metrics: [Metric] { SimpleHistoryRules.metrics(sensors: app.state?.sensorStatus) }
 
     var body: some View {
         @Bindable var model = model
@@ -38,7 +37,7 @@ struct SimpleHistoryView: View {
         }
         .background(HerbsColors.paper)
         .navigationTitle(AppSection.simpleHistory.title)
-        .onChange(of: phInstalled, initial: true) { _, _ in model.selected = Set(metrics) }
+        .onChange(of: metrics, initial: true) { _, _ in model.selected = Set(metrics) }
         .task(id: model.key) { await model.run(client: app.client) }
         .refreshable { await model.load(client: app.client, silent: false) }
     }
@@ -83,7 +82,7 @@ struct SimpleHistoryView: View {
         } else {
             HerbsCard {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(SimpleHistoryRules.title(for: metric)).font(.herbsCardTitle).foregroundStyle(HydroColors.ink)
+                    Text(SimpleHistoryRules.title(for: metric)).herbsCardTitleStyle().foregroundStyle(HydroColors.ink)
                     Text("Lade …").font(.hydroBody).foregroundStyle(HydroColors.inkSecondary)
                 }
                 .frame(minHeight: 70, alignment: .leading)
@@ -115,7 +114,7 @@ private struct SimpleChartCard: View {
     var body: some View {
         HerbsCard(ornament: false) {
             VStack(alignment: .leading, spacing: 10) {
-                Text(SimpleHistoryRules.title(for: metric)).font(.herbsCardTitle).foregroundStyle(HydroColors.ink)
+                Text(SimpleHistoryRules.title(for: metric)).herbsCardTitleStyle().foregroundStyle(HydroColors.ink)
                 if series.isEmpty {
                     StatusBadge(.neutral, "Noch keine Messungen")
                     Text("Für diesen Zeitraum gibt es noch keine Werte.").font(.hydroBody).foregroundStyle(HydroColors.inkSecondary)
@@ -170,7 +169,7 @@ private struct SimpleChartCard: View {
         if let text = SimpleHistoryRules.legend(for: metric, comfort: comfort) {
             HStack(alignment: .center, spacing: 8) {
                 Path { $0.move(to: CGPoint(x: 0, y: 0)); $0.addLine(to: CGPoint(x: 24, y: 0)) }
-                    .stroke(.orange.opacity(0.75), style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
+                    .stroke(HydroColors.limit, style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
                     .frame(width: 24, height: 1)
                     .accessibilityHidden(true)
                 Text(text).font(.hydroCaption).foregroundStyle(HydroColors.inkSecondary)

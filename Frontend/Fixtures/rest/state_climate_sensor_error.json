@@ -1,0 +1,65 @@
+{
+  "time_utc": "2026-12-14T10:15:30Z",
+  "time_source": "ntp",
+  "time_valid": true,
+  "uptime_s": 86412,
+  "measurements": {
+    "air_temp_C": null,
+    "air_humidity_pct": null,
+    "lux": 12000,
+    "water_temp_C": 21.0,
+    "ec_mS_cm": 1.62,
+    "ph": null,
+    "level_pct": 78,
+    "air_pressure_hpa": null,
+    "water_level_pct": null
+  },
+  "sensor_status": {
+    "air_temp_C": "error",
+    "air_humidity_pct": "error",
+    "lux": "ok",
+    "water_temp_C": "ok",
+    "ec_mS_cm": "ok",
+    "ph": "not_installed",
+    "level_pct": "ok",
+    "air_pressure_hpa": "error",
+    "water_level_pct": "not_installed"
+  },
+  "actuators": {
+    "circulation": {
+      "on": true,
+      "mode": "auto",
+      "reason": "schedule",
+      "since_utc": "2026-12-14T06:00:00Z"
+    },
+    "dosing": {
+      "state": "idle",
+      "job_id": null,
+      "remaining_ml": 0,
+      "dosed_last_hour_ml": 2.0,
+      "dosed_today_ml": 6.0,
+      "calibrated": true
+    }
+  },
+  "alarms": [
+    {
+      "code": "water_temp_C_high",
+      "severity": "warning",
+      "since_utc": "2026-12-14T09:50:00Z",
+      "value": 26.4,
+      "limit": 26.0
+    }
+  ],
+  "device": {
+    "wifi_rssi_dBm": -61,
+    "ip": "192.168.1.42",
+    "sd_ok": true,
+    "sd_free_MB": 14210,
+    "heap_free_kB": 142
+  },
+  "climate": {
+    "state": "off",
+    "reason": "sensor_missing",
+    "effect": "none"
+  }
+}

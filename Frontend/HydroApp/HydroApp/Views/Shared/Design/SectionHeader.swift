@@ -18,7 +18,7 @@ struct SectionHeader: View {
                 if let systemImage {
                     Image(systemName: systemImage).foregroundStyle(HydroColors.green).accessibilityHidden(true)
                 }
-                Text(title).font(.herbsCardTitle).foregroundStyle(HydroColors.ink)
+                Text(title).herbsCardTitleStyle().foregroundStyle(HydroColors.ink)
             }
             if let subtitle {
                 Text(subtitle).font(.hydroBody).foregroundStyle(HydroColors.inkSecondary)

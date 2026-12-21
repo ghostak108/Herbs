@@ -5,7 +5,7 @@
     "device_name": "Herbs",
     "timezone": "Europe/Berlin",
     "thresholds": { "water_temp_C": { "min": 16, "max": 26 } },
-    "dosing": { "steps_per_ml": 1400, "max_single_ml": 5, "max_per_hour_ml": 15, "min_interval_s": 60, "require_circulation": true },
+    "dosing": { "steps_per_ml": 140, "max_single_ml": 5, "max_per_hour_ml": 15, "min_interval_s": 60, "require_circulation": true },
     "hard_limits": { "max_single_ml": 10, "max_per_hour_ml": 30, "max_calibration_steps": 5000 },
     "schedules": { "circulation": [], "dosing": [] },
     "logging": { "interval_s": 10 }

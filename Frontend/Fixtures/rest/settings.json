@@ -12,7 +12,10 @@
     "lux":              { "min": null, "max": null }
   },
   "dosing": {
-    "steps_per_ml": 1400,
+    "steps_per_ml": 140,
+    "calibration_source": "factory",
+    "fertilizer_name": "Herbs-Dünger",
+    "factory_steps_per_ml": 140,
     "max_single_ml": 5,
     "max_per_hour_ml": 15,
     "min_interval_s": 60,

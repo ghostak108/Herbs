@@ -40,7 +40,7 @@ struct DashboardView: View {
         let offline = app.connection == .disconnected
         return ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                ConnectionBanner(connection: app.connection, state: state, deviceName: app.settings?.deviceName ?? app.deviceInfo?.deviceName)
+                ConnectionBanner(connection: app.connection, state: state, lastDataAt: app.lastDataAt, deviceName: app.settings?.deviceName ?? app.deviceInfo?.deviceName)
 
                 AlarmSection(alarms: state.alarms)
 
@@ -60,7 +60,7 @@ struct DashboardView: View {
                     }
                 }
 
-                Text("Pumpen").font(.herbsCardTitle).foregroundStyle(HydroColors.ink)
+                Text("Pumpen").herbsCardTitleStyle().foregroundStyle(HydroColors.ink)
                 LazyVGrid(columns: columns, spacing: 12) {
                     CirculationCard(circulation: state.actuators.circulation)
                     DosingCard(dosing: state.actuators.dosing, maxPerHourMl: app.settings?.dosing.maxPerHourMl)
@@ -81,6 +81,7 @@ struct DashboardView: View {
 private struct ConnectionBanner: View {
     let connection: ConnectionStatus
     let state: DeviceState
+    let lastDataAt: Date?
     let deviceName: String?
 
     private var tint: Color {
@@ -128,8 +129,13 @@ private struct ConnectionBanner: View {
                     nameLabel
                 }
             }
-            Text("Stand: \(state.timeUtc.formatted(date: .omitted, time: .standard))")
-                .font(.caption).foregroundStyle(.secondary)
+            // E4: Ohne Verbindung genügt „Stand vor X Min“; die Uhrzeit des letzten Zustands würde es doppelt sagen.
+            if connection == .disconnected {
+                StaleLabel(since: lastDataAt)
+            } else {
+                Text("Stand: \(state.timeUtc.formatted(date: .omitted, time: .standard))")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             if !state.timeValid {
                 Label("Gerätezeit nicht gesetzt: Zeitangaben sind unzuverlässig.", systemImage: "clock.badge.exclamationmark")
                     .font(.caption).foregroundStyle(.orange)

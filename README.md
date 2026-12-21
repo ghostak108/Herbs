@@ -64,6 +64,7 @@ Native **SwiftUI**-App für iPhone und Mac, ohne Fremdpakete.
 - **Zwei Modi:** Standardansicht für jedermann, freundlich und ohne Fachbegriffe. Der **Entwicklermodus** zeigt Rohwerte, Diagnose und Zusatzfunktionen.
 - **Start-Bühne** mit Zustandsverlauf, die auf einen Blick zeigt, ob es der Pflanze gut geht.
 - **Pflege:** Umwälz-Zyklen, automatische Düngung mit pH-Schutz, Kalibrierung.
+- **Klima und Licht:** Karten „Luft“ (Temperatur, Feuchte) und „Licht“ mit Verlaufskurven, sichtbar nur, wenn das Gerät den Sensor meldet.
 - **Verläufe** mit Swift Charts und Downsampling (LTTB) für flüssige Diagramme auch bei langen Zeiträumen.
 - **Ereignisse und Meldungen** in einfacher Sprache.
 - **Verbindung:** Bonjour-Suche, REST und WebSocket, Kopplung per PIN mit Bearer-Token im Schlüsselbund.

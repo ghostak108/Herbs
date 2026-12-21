@@ -215,9 +215,30 @@ func testPure() {
     check(DeviceEndpoint.parse("192.168.1.42")!.webSocketURL.absoluteString == "ws://192.168.1.42/ws", "WebSocket-URL")
 
     var policy = ReconnectPolicy()
-    check((0..<8).map { _ in policy.nextDelay() } == [1, 2, 4, 8, 16, 30, 30, 30], "Backoff 1, 2, 4 … 30")
+    check((0..<8).map { _ in policy.nextDelay(random: { 0.5 }) } == [1, 2, 4, 8, 16, 30, 30, 30], "Backoff 1, 2, 4 … 30")
     policy.reset()
-    check(policy.nextDelay() == 1, "Backoff nach reset")
+    check(policy.nextDelay(random: { 0.5 }) == 1, "Backoff nach reset")
+
+    // Jitter: ±20 % um den Basiswert, Zufallsquelle eingespritzt (0 = unten, 0,5 = Mitte, 1 = oben)
+    var low = ReconnectPolicy(), mid = ReconnectPolicy(), high = ReconnectPolicy()
+    let lows = (0..<6).map { _ in low.nextDelay(random: { 0 }) }
+    let mids = (0..<6).map { _ in mid.nextDelay(random: { 0.5 }) }
+    let highs = (0..<6).map { _ in high.nextDelay(random: { 1 }) }
+    for (i, base) in ReconnectPolicy.delays.enumerated() {
+        check(abs(lows[i] - base * 0.8) < 1e-9, "Jitter unten: \(base) s → \(lows[i])")
+        check(abs(mids[i] - base) < 1e-9, "Jitter Mitte: \(base) s unverändert")
+        check(abs(highs[i] - base * 1.2) < 1e-9, "Jitter oben: \(base) s → \(highs[i])")
+    }
+    var wild = ReconnectPolicy()
+    check(wild.nextDelay(random: { -5 }) == 0.8 && wild.nextDelay(random: { 9 }) == 2.4, "Zufallswerte außerhalb 0…1 werden begrenzt")
+    var real = ReconnectPolicy()
+    let ranges = (0..<40).map { _ in real.nextDelay() }
+    check(ranges.allSatisfy { $0 >= 0.8 && $0 <= 36 }, "echte Zufallsquelle bleibt in 0,8…36 s")
+    check(Set(ranges.suffix(30)).count > 1, "echte Zufallsquelle streut (nicht immer 30 s)")
+    var afterReset = ReconnectPolicy()
+    for _ in 0..<5 { _ = afterReset.nextDelay(random: { 0.5 }) }
+    afterReset.reset()
+    check(afterReset.attempt == 0 && afterReset.nextDelay(random: { 0.5 }) == 1, "Wartezeit zurückgesetzt: wieder 1 s")
 
     check(ESP32Client.timestamp(Date(timeIntervalSince1970: 1_797_243_330)).hasSuffix("Z"), "Zeitstempel mit Z")
     check(ESP32Client.timestamp(Date(timeIntervalSince1970: 0)) == "1970-01-01T00:00:00Z", "Zeitstempel ohne Bruchteile")
@@ -384,6 +405,44 @@ func testLive(_ device: FakeDevice) async {
     check(device.handshakes == handshakes, "nach cancel keine neuen Verbindungen")
 }
 
+/// Sicherheitsregel (APP-RECHERCHE 2.8): Nach einem Abbruch wird kein Steuerbefehl wiederholt oder
+/// zwischengespeichert. Ein veralteter „Pumpe an“ darf nach dem Wiederverbinden nicht noch einmal ankommen.
+func testNoReplay(_ device: FakeDevice) async {
+    print("Keine Wiederholung von Steuerbefehlen")
+    let endpoint = DeviceEndpoint(host: "127.0.0.1", port: Int(device.port))
+    let client = ESP32Client(endpoint: endpoint, tokenProvider: { "tok123" }, requestTimeout: 1.0,
+                             liveTiming: .init(pingInterval: 1, timeout: 2, delayScale: 0.2, random: { 0.5 }))
+    func controlPosts() -> Int { device.seen.filter { $0.method == "POST" && $0.target.hasPrefix("/api/v1/control") }.count }
+    let base = controlPosts()
+
+    // Live-Kanal steht, dann Befehl, Gerät antwortet nicht, Verbindung reißt ab, App verbindet neu.
+    let log = UpdateLog()
+    let consumer = Task { for await update in client.liveUpdates() { log.add(update) } }
+    await checkWait(3, "Live-Kanal steht") { log.count(isConnected) >= 1 }
+    device.neverAnswer("POST /api/v1/control")
+    let request = ControlRequest(requestId: "no-replay-1", command: .dosingStart(volumeMl: 1))
+    var failed = false
+    do { _ = try await client.control(request) } catch { failed = true }
+    check(failed, "Befehl ohne Antwort scheitert mit Fehler (keine stille Wiederholung)")
+    let connectsBefore = log.count(isConnected)
+    device.dropSockets()
+    await checkWait(5, "nach Abbruch wieder verbunden") { log.count(isConnected) > connectsBefore }
+    try? await Task.sleep(for: .seconds(2))
+    check(controlPosts() - base == 1, "genau ein POST /control trotz Abbruch und Wiederverbinden (\(controlPosts() - base))")
+    check(device.seen.filter { $0.method == "POST" && String(decoding: $0.body, as: UTF8.self).contains("no-replay-1") }.count == 1,
+          "dieselbe request_id kam nur einmal an")
+    consumer.cancel()
+    _ = await consumer.value
+
+    // Gerät weg: Befehl scheitert sofort mit .disconnected, danach kommt nichts mehr nach
+    let dead = ESP32Client(endpoint: DeviceEndpoint(host: "127.0.0.1", port: 1), tokenProvider: { "tok123" }, requestTimeout: 1.0)
+    var deadError: DeviceError?
+    do { _ = try await dead.control(ControlRequest(requestId: "no-replay-2", command: .dosingStop)) } catch { deadError = error as? DeviceError }
+    check(deadError == .disconnected, "Gerät nicht erreichbar: .disconnected, kein Zwischenspeichern (\(String(describing: deadError)))")
+    try? await Task.sleep(for: .seconds(1))
+    check(device.seen.filter { String(decoding: $0.body, as: UTF8.self).contains("no-replay-2") }.isEmpty, "Befehl 2 erreicht nie ein Gerät")
+}
+
 func testTokenStore() {
     print("Schlüsselbund")
     let store = TokenStore(service: "HydroApp.test.\(UUID().uuidString)")
@@ -397,10 +456,35 @@ func testTokenStore() {
     check(store.token(for: "hydro-test") == nil, "Token gelöscht")
 }
 
+func testLocalNetwork() {
+    print("Lokales Netzwerk gesperrt (R2)")
+    check(LocalNetworkRules.policyDenied == -65570, "Bonjour-Fehlercode −65570")
+    check(LocalNetworkRules.isDenied(error: .dns(-65570)), "Bonjour-Fehler −65570 = gesperrt")
+    check(LocalNetworkRules.isDenied(error: nil, pathReason: .localNetworkDenied), "Pfadgrund localNetworkDenied = gesperrt")
+    check(LocalNetworkRules.isDenied(error: .dns(-65570), pathReason: .cellularDenied), "Fehler zählt auch bei anderem Pfadgrund")
+    check(!LocalNetworkRules.isDenied(error: nil), "kein Fehler: nicht gesperrt")
+    check(!LocalNetworkRules.isDenied(error: .dns(-65537)), "anderer Bonjour-Fehler: nicht gesperrt")
+    check(!LocalNetworkRules.isDenied(error: .posix(.ECONNREFUSED)), "Verbindung abgelehnt (Gerät aus): nicht gesperrt")
+    check(!LocalNetworkRules.isDenied(error: .posix(.ETIMEDOUT), pathReason: .notAvailable), "Zeitüberschreitung: nicht gesperrt")
+    check(!LocalNetworkRules.isDenied(error: nil, pathReason: .wifiDenied), "anderer Pfadgrund: nicht gesperrt")
+    check(LocalNetworkRules.shouldShowDenied(signalSeen: true, devicesFound: 0), "Signal und nichts gefunden: Hinweis")
+    check(!LocalNetworkRules.shouldShowDenied(signalSeen: true, devicesFound: 1), "Gerät erreichbar trotz Signal: kein Hinweis")
+    check(!LocalNetworkRules.shouldShowDenied(signalSeen: false, devicesFound: 0), "kein Signal: normale Fehlermeldung")
+
+    // Der Dialog darf nie beim Start erscheinen: Netzwerkzugriff nur über `connect()` mit Quelle „Echtes Gerät“.
+    let manager = (try? String(contentsOfFile: CommandLine.arguments[2], encoding: .utf8)) ?? ""
+    let start = manager.range(of: "func start()").map { manager[$0.lowerBound...] } ?? ""
+    let startBody = start.prefix(while: { _ in true }).split(separator: "\n", omittingEmptySubsequences: false).prefix(10).joined(separator: "\n")
+    check(!manager.isEmpty && !startBody.contains("DeviceDiscovery"), "start() ruft die Suche nicht direkt auf")
+    check(manager.contains("case .mock:\n            state = .mock"), "Standardquelle Mock: kein Netzwerkzugriff beim Start")
+}
+
 let device = FakeDevice()
 testPure()
+testLocalNetwork()
 await testRest(device)
 await testLive(device)
+await testNoReplay(device)
 testTokenStore()
 device.stop()
 print("\(checks - failures) von \(checks) Prüfungen ok")

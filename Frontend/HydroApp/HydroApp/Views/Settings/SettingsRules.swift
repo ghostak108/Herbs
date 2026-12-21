@@ -254,6 +254,59 @@ nonisolated enum SettingsRules {
         return value
     }
 
+    // MARK: Dünger und Werkseinstellung (Schritt 14b)
+
+    /// Ein Schritt = 10 ms Laufzeit (RESTPLAN Entscheidung 1, `API.md`).
+    static let secondsPerStep = 0.01
+    static let defaultFertilizerName = "Herbs-Dünger"
+    static let maxFertilizerNameLength = 40
+    /// Grobe Plausibilitätsgrenzen der Förderrate in ml/s (Rechnung für eine kleine DC-Pumpe um 0,7 ml/s, nicht gemessen).
+    static let plausibleRateMlPerS = 0.1...3.0
+
+    /// Was die App über den Dünger anzeigt. `none` = älteres Gerät oder unbekannte Quelle: dann weder „Werk“ noch „Eigener Dünger“.
+    enum FertilizerState: Equatable {
+        case none
+        case factory(name: String)
+        case user(name: String)
+    }
+
+    static func fertilizerState(_ dosing: DosingSettings) -> FertilizerState {
+        let trimmed = dosing.fertilizerName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        switch dosing.calibrationSource {
+        case .factory?: return .factory(name: trimmed.isEmpty ? defaultFertilizerName : trimmed)
+        case .user?: return .user(name: trimmed.isEmpty ? "Eigener Dünger" : trimmed)
+        default: return .none
+        }
+    }
+
+    /// „Zurück auf Werk“ gibt es nur mit Werkswert (> 0) und nur, wenn gerade nicht schon die Werkseinstellung gilt.
+    static func canResetToFactory(_ dosing: DosingSettings) -> Bool {
+        guard let factory = dosing.factoryStepsPerMl, factory > 0 else { return false }
+        if case .user = fertilizerState(dosing) { return true }
+        return false
+    }
+
+    /// Laufzeit des Kalibrierlaufs in Sekunden (Schritte × 10 ms).
+    static func runSeconds(steps: Int) -> Double { Double(steps) * secondsPerStep }
+
+    /// Name für den Patch: gekürzt auf 40 Zeichen, leer → `nil`.
+    static func cleanedFertilizerName(_ text: String) -> String? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        return String(trimmed.prefix(maxFertilizerNameLength))
+    }
+
+    /// Hinweis, wenn die gemessene Menge zur Laufzeit nicht passt (zu wenig: Schlauch nicht gefüllt; zu viel: Einheit).
+    static func measurementWarning(steps: Int, measuredMl: Double) -> String? {
+        let seconds = runSeconds(steps: steps)
+        guard seconds > 0, measuredMl > 0 else { return nil }
+        let rate = measuredMl / seconds
+        guard !plausibleRateMlPerS.contains(rate) else { return nil }
+        return rate < plausibleRateMlPerS.lowerBound
+            ? "Das ist sehr wenig für \(number(seconds)) s Laufzeit. Ist der Schlauch gefüllt und die Menge in ml gemessen?"
+            : "Das ist sehr viel für \(number(seconds)) s Laufzeit. Bitte die Einheit (ml) und die Messung prüfen."
+    }
+
     /// Hinweis, wenn der neue Wert um mehr als den Faktor 2 vom bisherigen abweicht (Messfehler, falsche Einheit).
     static func calibrationWarning(new: Double, old: Double) -> String? {
         guard old > 0 else { return nil }

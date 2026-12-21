@@ -43,10 +43,12 @@ struct StatusBadge: View {
 
     var body: some View {
         Label {
-            Text(text).font(.hydroLabel).foregroundStyle(HydroColors.ink)
+            // Bei größter Schrift gedeckelt und nur zwischen Wörtern umbrochen (kein „Was-/ser“).
+            Text(text).font(.hydroLabel).foregroundStyle(HydroColors.ink).fixedSize(horizontal: false, vertical: true)
         } icon: {
             Image(systemName: level.symbol).foregroundStyle(level.color)
         }
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
         // Kein Capsule: bei größter Schrift bricht der Text auf mehrere Zeilen um und würde am Rand kleben.

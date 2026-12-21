@@ -62,6 +62,20 @@ nonisolated enum HomeRules {
     static let offlineHeadline = "Gerade keine Verbindung"
     static let offlineHint = "Du siehst den letzten bekannten Stand. Das Gerät meldet sich von selbst wieder."
 
+    /// „Stand vor 3 Min“: wie alt der letzte vom Gerät empfangene Zustand ist (nur sinnvoll ohne Verbindung).
+    /// `nil`, wenn noch nie ein Zustand ankam. Uhr kommt von außen, damit die Regel testbar bleibt.
+    static func staleText(since: Date?, now: Date) -> String? {
+        guard let since else { return nil }
+        let seconds = max(0, Int(now.timeIntervalSince(since)))
+        if seconds < 60 { return "Stand von gerade eben" }
+        let minutes = seconds / 60
+        if minutes < 60 { return "Stand vor \(minutes) Min" }
+        let hours = minutes / 60
+        if hours < 24 { return "Stand vor \(hours) Std" }
+        let days = hours / 24
+        return "Stand vor \(days) \(days == 1 ? "Tag" : "Tagen")"
+    }
+
     /// - Parameters:
     ///   - thresholds: Grenzwerte aus den Einstellungen (`nil` solange nicht geladen).
     ///   - offline: keine Verbindung zum Gerät; dann ist der Zustand „unbekannt“, nicht „gut“.
@@ -71,7 +85,8 @@ nonisolated enum HomeRules {
 
         var items = cards.compactMap(item(from:))
         // Alarme ohne eigene Karte (Luft, Speicherkarte, Uhr, Sicherheitsmodus, unbekannte Codes).
-        let covered = Set(cards.compactMap { cardMetric(ofID: $0.id) })
+        var covered = Set(cards.compactMap { cardMetric(ofID: $0.id) })
+        if covered.contains(.airTempC) { covered.insert(.airHumidityPct) }   // die Karte „Luft“ deckt beide Luftwerte ab
         var seen = Set<String>()
         for alarm in state.alarms {
             if let metric = AlarmText.metric(of: alarm.code), covered.contains(metric) { continue }
@@ -95,21 +110,24 @@ nonisolated enum HomeRules {
 
     // MARK: Karten
 
-    /// Reihenfolge der Karten. pH erscheint nur, wenn der Sensor verbaut ist; Luftwerte haben keine Karte.
-    private static let cardMetrics: [Metric] = [.levelPct, .ecMsCm, .waterTempC, .lux, .ph]
+    /// Reihenfolge der Karten. pH, Luft und Licht erscheinen nur, wenn das Gerät den Sensor meldet. `.airTempC` steht für die gemeinsame Karte „Luft“ (Temperatur und Feuchte).
+    private static let cardMetrics: [Metric] = [.levelPct, .ecMsCm, .waterTempC, .airTempC, .lux, .ph]
 
-    /// Karten, zu denen der einfache Verlauf eine Kurve hat (Tippen öffnet ihn). Wasserstand und Licht haben keine.
+    /// Karten, zu denen der einfache Verlauf eine Kurve hat (Tippen öffnet ihn). Der Wasserstand hat keine.
     static func opensHistory(cardID id: String) -> Bool {
-        // Gleiche Auswahl wie `SimpleHistoryRules.metrics`; hier fest, damit die Regeln ohne die Verlaufsdateien testbar bleiben.
-        [Metric.ecMsCm, .waterTempC, .ph].map(\.rawValue).contains(id)
+        // Gleiche Auswahl wie `SimpleHistoryRules.metrics(sensors:)` (die Karte „Luft“ trägt die ID der Lufttemperatur); der Test hält beide gleich.
+        [Metric.ecMsCm, .waterTempC, .ph, .airTempC, .lux].map(\.rawValue).contains(id)
     }
 
     private static func cardMetric(ofID id: String) -> Metric? { Metric(rawValue: id) }
 
     static func card(for metric: Metric, state: DeviceState, thresholds: MetricMap<Threshold>?, phGuard: PhGuard? = nil) -> HomeCard? {
+        if metric == .airTempC { return airCard(state: state, thresholds: thresholds) }
         let status = state.sensorStatus[metric]
         // Nicht verbaut = kein Pflanzenthema, keine Karte.
         if status == .notInstalled { return nil }
+        // Licht nur mit gemeldetem Sensor (fehlender Status = Gerät kennt ihn nicht).
+        if metric == .lux, !ClimateRules.isShown(status) { return nil }
 
         let value = state.measurements[metric]
         var threshold = thresholds?[metric]
@@ -163,6 +181,62 @@ nonisolated enum HomeRules {
         return HomeCard(id: metric.rawValue, title: title, word: finalWord, valueText: valueText, level: .good, hint: nil, symbol: symbol)
     }
 
+    /// Karte „Luft“: Temperatur und Feuchte aus demselben Klimasensor. Nur mit gemeldetem Sensor; die Bewertung nutzt wie überall die
+    /// Grenzwerte und Alarme des Geräts (keine eigenen Zahlen). Fehlt nur ein Wert, bleibt die Karte mit einem Hinweis sichtbar.
+    private static func airCard(state: DeviceState, thresholds: MetricMap<Threshold>?) -> HomeCard? {
+        let parts: [Metric] = [.airTempC, .airHumidityPct]
+        guard parts.contains(where: { ClimateRules.isShown(state.sensorStatus[$0]) }) else { return nil }
+        let id = Metric.airTempC.rawValue, title = "Luft", symbol = symbol(for: .airTempC)
+
+        func usable(_ m: Metric) -> Bool {
+            guard state.measurements[m] != nil else { return false }
+            let st = state.sensorStatus[m]
+            return st != .error && st != .missing && st != .notInstalled
+        }
+        let present = parts.filter(usable)
+        guard !present.isEmpty else {
+            return HomeCard(id: id, title: title, word: "keine Messung", valueText: nil, level: .unknown,
+                            hint: "Prüfe, ob der Sensor richtig steckt. Das Gerät läuft trotzdem weiter.", symbol: symbol)
+        }
+        let valueText = present.compactMap { m in state.measurements[m].map { text(value: $0, metric: m) } }.joined(separator: " · ")
+        if present.count < parts.count {
+            return HomeCard(id: id, title: title, word: "ein Wert fehlt", valueText: valueText, level: .notice,
+                            hint: "Prüfe, ob der Sensor richtig steckt. Das Gerät läuft trotzdem weiter.", symbol: symbol)
+        }
+
+        let codes = Set(state.alarms.map(\.code))
+        var words = [String](), hints = [String](), critical = false
+        for m in present {
+            let value = state.measurements[m] ?? 0
+            let t = thresholds?[m]
+            let low = (t?.min.map { value < $0 } ?? false) || codes.contains("\(m.rawValue)_low")
+            let high = (t?.max.map { value > $0 } ?? false) || codes.contains("\(m.rawValue)_high")
+            guard low || high else { continue }
+            let (word, hint) = airWording(m, low: low)
+            words.append(word)
+            if let hint, !hints.contains(hint) { hints.append(hint) }
+            critical = critical || state.alarms.contains { AlarmText.metric(of: $0.code) == m && $0.severity == .critical }
+        }
+        if !words.isEmpty {
+            return HomeCard(id: id, title: title, word: words.joined(separator: " und "), valueText: valueText,
+                            level: critical ? .action : .notice, hint: hints.joined(separator: " "), symbol: symbol)
+        }
+        if present.contains(where: { state.sensorStatus[$0] == .stale }) {
+            return HomeCard(id: id, title: title, word: "nicht aktuell", valueText: valueText, level: .notice,
+                            hint: "Der Sensor hat gerade keinen neuen Wert geliefert. Schau in ein paar Minuten noch einmal nach.", symbol: symbol)
+        }
+        return HomeCard(id: id, title: title, word: "angenehm", valueText: valueText, level: .good, hint: nil, symbol: symbol)
+    }
+
+    private static func airWording(_ metric: Metric, low: Bool) -> (word: String, hint: String?) {
+        switch metric {
+        case .airHumidityPct:
+            low ? ("zu trocken", "Lüfte nicht zu stark oder stelle den Turm geschützter auf.") : ("zu feucht", "Lüfte den Raum.")
+        default:
+            low ? ("zu kalt", "Stelle den Turm an einen wärmeren Ort.") : ("zu warm", "Stelle den Turm kühler oder schattiger auf.")
+        }
+    }
+
     /// Unter diesem Wert heißt das Licht „gerade dunkel“, solange kein Grenzwert verletzt ist (Annahme, kein Messwert-Standard).
     static let darkBelowLux = 100.0
 
@@ -192,6 +266,8 @@ nonisolated enum HomeRules {
         case .ph: "Säuregrad (pH)"
         case .airTempC: "Lufttemperatur"
         case .airHumidityPct: "Luftfeuchte"
+        case .airPressureHpa: "Luftdruck"
+        case .waterLevelPct: "Wasserstand"
         }
     }
 
@@ -204,6 +280,8 @@ nonisolated enum HomeRules {
         case .ph: "testtube.2"
         case .airTempC: "thermometer.sun"
         case .airHumidityPct: "humidity"
+        case .airPressureHpa: "gauge.medium"
+        case .waterLevelPct: "water.waves"
         }
     }
 

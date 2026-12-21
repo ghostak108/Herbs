@@ -1,15 +1,20 @@
 import Foundation
 
 /// Wartezeiten vor dem nächsten Verbindungsversuch: 1 s, 2 s, 4 s, 8 s, 16 s, dann höchstens 30 s
-/// (API.md Abschnitt 7). Nach einer erfolgreichen Verbindung (`hello` empfangen) beginnt es von vorn.
+/// (API.md Abschnitt 7), je ±20 % gestreut, damit nicht alle Geräte und Telefone im selben Takt neu verbinden
+/// (Jitter). Nach einer erfolgreichen Verbindung (`hello` empfangen) beginnt es von vorn.
 nonisolated struct ReconnectPolicy: Sendable, Equatable {
     static let delays: [Double] = [1, 2, 4, 8, 16, 30]
+    /// Anteil, um den die Wartezeit nach oben oder unten abweichen darf.
+    static let jitter = 0.2
     private(set) var attempt = 0
 
-    mutating func nextDelay() -> Double {
-        let delay = Self.delays[min(attempt, Self.delays.count - 1)]
+    /// `random` liefert eine Zahl in 0…1 (Tests spritzen feste Werte ein; Standard: Zufall).
+    mutating func nextDelay(random: () -> Double = { Double.random(in: 0...1) }) -> Double {
+        let base = Self.delays[min(attempt, Self.delays.count - 1)]
         attempt += 1
-        return delay
+        let factor = 1 + Self.jitter * (2 * min(max(random(), 0), 1) - 1)
+        return base * factor
     }
 
     mutating func reset() { attempt = 0 }
@@ -40,6 +45,8 @@ nonisolated struct LiveConnection: Sendable {
         var timeout: Double
         /// Skaliert die Wartezeiten der `ReconnectPolicy` (Tests: kleiner 1).
         var delayScale: Double = 1
+        /// Zufallsquelle (0…1) für den Jitter; Tests setzen einen festen Wert.
+        var random: @Sendable () -> Double = { Double.random(in: 0...1) }
         static let standard = Timing(pingInterval: 5, timeout: 10)
     }
 
@@ -64,7 +71,7 @@ nonisolated struct LiveConnection: Sendable {
                 policy.reset()
                 continuation.yield(.disconnected)
             }
-            try? await Task.sleep(for: .seconds(policy.nextDelay() * timing.delayScale))
+            try? await Task.sleep(for: .seconds(policy.nextDelay(random: timing.random) * timing.delayScale))
         }
         continuation.finish()
     }

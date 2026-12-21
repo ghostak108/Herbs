@@ -7,6 +7,8 @@ struct DebugFaultMenu: View {
     @Environment(AppState.self) private var app
     @State private var active: Set<MockFault> = []
     @State private var tightWaterLimit = false
+    @State private var noClimate = false
+    @State private var noLux = false
     @State private var forcedBlock: AutoDosingBlockReason?
 
     private let faults: [(String, MockFault)] = [
@@ -18,6 +20,7 @@ struct DebugFaultMenu: View {
         ("Sensorfehler Wassertemp.", .sensorError(.waterTempC)),
         ("Sensorfehler Füllstand", .sensorError(.levelPct)),
         ("Sensorfehler EC", .sensorError(.ecMsCm)),
+        ("Sensorfehler Lufttemp.", .sensorError(.airTempC)),
         ("EC-Wert veraltet", .staleSensor(.ecMsCm)),
         ("pH außerhalb der Grenzen", .phOutOfRange),
         ("Kritischer Alarm", .criticalAlarm),
@@ -37,6 +40,12 @@ struct DebugFaultMenu: View {
                         forcedBlock = nil
                     }
                 }
+                Toggle("Klimasensor nicht verbaut", isOn: Binding(
+                    get: { noClimate },
+                    set: { on in noClimate = on; Task { await mock.setClimateSensorInstalled(!on) } }))
+                Toggle("Lichtsensor nicht verbaut", isOn: Binding(
+                    get: { noLux },
+                    set: { on in noLux = on; Task { await mock.setLuxInstalled(!on) } }))
                 ForEach(faults, id: \.0) { title, fault in
                     Toggle(title, isOn: Binding(
                         get: { active.contains(fault) },

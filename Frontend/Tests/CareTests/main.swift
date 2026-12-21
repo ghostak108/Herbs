@@ -44,8 +44,12 @@ func run() async {
         check(!a.more.contains(a.primary), "Wasser \(mode): Hauptknopf nicht doppelt im Menü")
         check(Set([a.primary] + a.more).count == 3 - (mode == .auto || mode == .on || mode == .off ? 1 : 0), "Wasser \(mode): alle nötigen Aktionen erreichbar")
     }
-    check(CareRules.waterActions(for: .auto) == WaterActions(primary: .on, more: [.off]), "Zeitplanbetrieb: Hauptknopf „Dauerhaft an“")
-    check(CareRules.waterActions(for: .on).primary == .auto && CareRules.waterActions(for: .off).primary == .auto, "Handbetrieb: Hauptknopf „Zurück zum Zeitplan“")
+    check(CareRules.waterActions(for: .auto) == WaterActions(primary: .off, more: [.on]), "E3 Zeitplanbetrieb: Hauptknopf „Pause“, Dauerbetrieb im Menü")
+    check(CareRules.waterActions(for: .on) == WaterActions(primary: .off, more: [.auto]), "E3 Dauerbetrieb: Hauptknopf „Pause“, Zeitplan im Menü")
+    check(CareRules.waterActions(for: .off) == WaterActions(primary: .auto, more: [.on]), "E3 pausiert: Hauptknopf „Weiter“ (zurück zum Zeitplan)")
+    check(CareRules.waterActions(for: .auto, running: false) == WaterActions(primary: .on, more: []), "E4 Zeitplanpause: Hauptknopf „Jetzt einschalten“, kein Menü")
+    check(CareRules.waterActions(for: .failsafe).primary == .auto, "Sicherheitsmodus: Hauptknopf bleibt Zeitplan")
+    check(CareRules.primaryIsPause(.auto) && CareRules.primaryIsPause(.on) && !CareRules.primaryIsPause(.off) && !CareRules.primaryIsPause(.failsafe), "E3 Pause nur bei laufender Pumpe")
     var shifted = ScheduleTemplate.always.schedules(); shifted[0].startLocal = "07:00"
     check(ScheduleTemplate.matching(shifted) == nil, "eigene Zeit: keine Vorlage")
     var off = ScheduleTemplate.always.schedules(); off[0].enabled = false
@@ -68,6 +72,7 @@ func run() async {
     }
     check(CareRules.circulationStatus(circ(on: true, .auto, .schedule)).level == .good, "läuft nach Zeitplan: gut")
     check(CareRules.circulationStatus(circ(on: false, .auto, .schedule)).headline.contains("Pause"), "Zeitplanpause")
+    check(CareRules.circulationStatus(circ(on: false, .off, .manual)).headline == "Pausiert: die Pflanzen bekommen kein Wasser", "E3 Pausenpille")
     check(CareRules.circulationStatus(circ(on: false, .off, .manual)).level == .notice, "von Hand aus: Hinweis")
     check(CareRules.circulationStatus(circ(on: true, .on, .manual)).detail?.contains("Zurück zum Zeitplan") == true, "von Hand an: Hinweis auf Zeitplan")
     check(CareRules.circulationStatus(circ(on: false, .failsafe, .failsafe)).level == .action, "Sicherheitsmodus: handeln")
@@ -282,14 +287,14 @@ func run() async {
     await app.loadInitialData()
     let revBefore = app.settings?.settingsRev ?? -1
     await model.applyTemplate(.night)
-    check(model.feedback?.kind == .success, "Vorlage Nacht gespeichert: \(model.feedback?.text ?? "-")")
+    check(model.feedback == nil, "E4 Vorlage Nacht gespeichert: keine Erfolgskarte (\(model.feedback?.text ?? "-"))")
     check(ScheduleTemplate.matching(app.settings?.schedules.circulation ?? []) == .night, "Zeitplan am Gerät = Nacht")
     check((app.settings?.settingsRev ?? 0) == revBefore + 1, "Revision erhöht")
     check(app.settings?.schedules.dosing == base.schedules.dosing, "Dosierzeitpläne unberührt")
 
     await mock.setFault(.revConflict, enabled: true)
     await model.applyTemplate(.always)
-    check(model.feedback?.kind == .success && ScheduleTemplate.matching(app.settings?.schedules.circulation ?? []) == .always,
+    check(model.feedback == nil && ScheduleTemplate.matching(app.settings?.schedules.circulation ?? []) == .always,
           "Vorlage nach rev_conflict: einmal wiederholt (\(model.feedback?.text ?? "-"))")
 
     // 7. Schalter „Automatisch düngen“ am Demo-Mock der App (Karte sichtbar, zunächst aus)
@@ -303,7 +308,7 @@ func run() async {
     let targetBefore = demoApp.settings?.autoDosing?.targetEcMsCm
     let demoRev = demoApp.settings?.settingsRev ?? -1
     await demoModel.setAutoDosing(enabled: true)
-    check(demoModel.feedback?.kind == .success && demoModel.feedback?.text == "Automatisches Düngen ist eingeschaltet.", "einschalten: \(demoModel.feedback?.text ?? "-")")
+    check(demoModel.feedback == nil && demoApp.settings?.autoDosing?.enabled == true, "E4 einschalten: keine Erfolgskarte, Schalter zeigt es (\(demoModel.feedback?.text ?? "-"))")
     check(demoApp.settings?.autoDosing?.enabled == true, "Schalter am Gerät an")
     check(demoApp.settings?.autoDosing?.targetEcMsCm == targetBefore && targetBefore != nil, "Ziel bleibt unberührt (Merge-Patch)")
     check((demoApp.settings?.settingsRev ?? 0) == demoRev + 1, "Revision erhöht")
@@ -316,7 +321,7 @@ func run() async {
     check(demoApp.state?.autoDosing?.state == AutoDosingPhase.blocked && demoApp.state?.autoDosing?.reason == .tankEmpty, "erzwungene Sperre sichtbar")
     await demo.setFault(.revConflict, enabled: true)
     await demoModel.setAutoDosing(enabled: false)
-    check(demoModel.feedback?.kind == .success && demoApp.settings?.autoDosing?.enabled == false, "ausschalten nach rev_conflict: einmal wiederholt (\(demoModel.feedback?.text ?? "-"))")
+    check(demoModel.feedback == nil && demoApp.settings?.autoDosing?.enabled == false, "ausschalten nach rev_conflict: einmal wiederholt (\(demoModel.feedback?.text ?? "-"))")
     demoClock.advance(5)
     await demoApp.loadInitialData()
     check(demoApp.state?.autoDosing?.state == AutoDosingPhase.off, "aus: Zustand off, auch bei erzwungener Sperre")

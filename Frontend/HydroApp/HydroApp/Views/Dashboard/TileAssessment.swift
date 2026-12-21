@@ -25,7 +25,8 @@ nonisolated enum MetricFormat {
     static func decimals(_ metric: Metric) -> Int {
         switch metric {
         case .airTempC, .waterTempC: 1
-        case .airHumidityPct, .lux, .levelPct: 0
+        case .airHumidityPct, .lux, .levelPct, .waterLevelPct: 0
+        case .airPressureHpa: 1
         case .ecMsCm, .ph: 2
         }
     }

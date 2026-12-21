@@ -26,14 +26,28 @@ nonisolated struct Threshold: Codable, Sendable, Equatable {
     var max: Double?
 }
 
+/// Woher `dosing.steps_per_ml` stammt (API v1.3). Unbekannte Werte (neuere Firmware) werden zu `.unknown`.
+nonisolated enum CalibrationSource: String, FallbackStringEnum {
+    case factory, user, unknown
+    static var fallback: CalibrationSource { .unknown }
+}
+
 nonisolated struct DosingSettings: Codable, Sendable, Equatable {
     var stepsPerMl: Double
     var maxSingleMl: Double
     var maxPerHourMl: Double
     var minIntervalS: Int
     var requireCirculation: Bool
+    /// Optional (v1.3): fehlt bei älteren Geräten, die App zeigt dann weder „Werk“ noch „Eigener Dünger“.
+    var calibrationSource: CalibrationSource? = nil
+    var fertilizerName: String? = nil
+    /// Nur lesbar; Ziel von „Zurück auf Werk“. `nil` = es gibt keinen Werkswert.
+    var factoryStepsPerMl: Double? = nil
 
     enum CodingKeys: String, CodingKey {
+        case calibrationSource = "calibration_source"
+        case fertilizerName = "fertilizer_name"
+        case factoryStepsPerMl = "factory_steps_per_ml"
         case stepsPerMl = "steps_per_ml"
         case maxSingleMl = "max_single_ml"
         case maxPerHourMl = "max_per_hour_ml"
@@ -83,6 +97,11 @@ nonisolated struct AutoDosingSettings: Codable, Sendable, Equatable {
 }
 
 /// Sperrgrenzen für die automatische Düngung (additiv seit API v1.2); `nil` = keine Grenze.
+/// Klimaautomatik an/aus (additiv seit API v1.4). Bewusst keine Regelwerte (legt Noah mit der Firmware fest).
+nonisolated struct ClimateSettings: Codable, Sendable, Equatable {
+    var enabled: Bool
+}
+
 nonisolated struct PhGuard: Codable, Sendable, Equatable {
     var min: Double?
     var max: Double?
@@ -153,6 +172,8 @@ nonisolated struct DeviceSettings: Codable, Sendable, Equatable {
     /// Optional (additiv seit API v1.2); fehlt bei älteren Geräten.
     var autoDosing: AutoDosingSettings? = nil
     var phGuard: PhGuard? = nil
+    /// Optional (additiv seit API v1.4); fehlt = aus.
+    var climateControl: ClimateSettings? = nil
 
     enum CodingKeys: String, CodingKey {
         case settingsRev = "settings_rev"
@@ -162,6 +183,7 @@ nonisolated struct DeviceSettings: Codable, Sendable, Equatable {
         case schedules, logging
         case autoDosing = "auto_dosing"
         case phGuard = "ph_guard"
+        case climateControl = "climate_control"
     }
 }
 
@@ -198,6 +220,9 @@ nonisolated struct SettingsPatch: Encodable, Sendable, Equatable {
 
     mutating func setStepsPerMl(_ value: Double) { set(["dosing", "steps_per_ml"], to: .number(value)) }
 
+    /// `nil` löscht den Namen (Merge Patch: `null`).
+    mutating func setFertilizerName(_ name: String?) { set(["dosing", "fertilizer_name"], to: name.map { .string($0) } ?? .null) }
+
     mutating func setThreshold(_ metric: Metric, min: PatchValue<Double> = .unchanged, max: PatchValue<Double> = .unchanged) {
         for (key, bound) in [("min", min), ("max", max)] {
             switch bound {
@@ -210,6 +235,8 @@ nonisolated struct SettingsPatch: Encodable, Sendable, Equatable {
 
     /// Nur der Schalter; Ziel, Band, Dosis und Grenzen bleiben, wie sie sind (Merge-Patch).
     mutating func setAutoDosingEnabled(_ enabled: Bool) { set(["auto_dosing", "enabled"], to: .bool(enabled)) }
+
+    mutating func setClimateControlEnabled(_ enabled: Bool) { set(["climate_control", "enabled"], to: .bool(enabled)) }
 
     mutating func replaceCirculationSchedules(_ list: [CirculationSchedule]) throws {
         set(["schedules", "circulation"], to: try JSONValue(encoding: list))

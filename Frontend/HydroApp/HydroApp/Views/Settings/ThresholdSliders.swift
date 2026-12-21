@@ -10,7 +10,7 @@ struct ThresholdSliderRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             AdaptiveStack(spacing: 2) {
-                Text(HomeRules.title(for: metric)).font(.herbsCardTitle).foregroundStyle(HydroColors.ink)
+                Text(HomeRules.title(for: metric)).herbsCardTitleStyle().foregroundStyle(HydroColors.ink)
                 if notInstalled {
                     Spacer(minLength: 0)
                     Text("nicht verbaut").font(.caption).foregroundStyle(.secondary)

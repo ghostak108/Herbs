@@ -74,6 +74,10 @@ let largeMin = 3.0
 var names = Set<String>()
 for (a, b) in pairs + largePairs { names.insert(a); names.insert(b) }
 names.insert("HydroSun"); names.insert("AccentColor")
+// Verlauf (N2e/A5): Grenzlinien und Kurven sind Grafik (WCAG 1.4.11, mind. 3 : 1) auf der Karte.
+let graphColors = ["HydroLimit", "HydroWater", "HydroEarth", "HydroSunText", "HydroTeal", "HydroCyan", "HydroIndigo", "HydroSlate"]
+for n in graphColors { names.insert(n) }
+names.insert("HydroCard"); names.insert("HydroBackground")
 
 var colors: [String: (light: RGB, dark: RGB)] = [:]
 for name in names.sorted() {
@@ -94,6 +98,25 @@ for (fg, bg) in largePairs {
     check(l >= largeMin, "\(fg) auf \(bg) hell \(String(format: "%.2f", l)) < 3 (große Schrift)")
     check(d >= largeMin, "\(fg) auf \(bg) dunkel \(String(format: "%.2f", d)) < 3 (große Schrift)")
     print(String(format: "%-18@ auf %-16@ hell %5.2f  dunkel %5.2f (nur groß)", fg as NSString, bg as NSString, l, d))
+}
+
+// Verlauf: jede Kurven- und Grenzfarbe auf Karte (Diagramm) und Hintergrund (Einfache Ansicht).
+for fg in graphColors {
+    for bg in ["HydroCard", "HydroBackground"] {
+        guard let f = colors[fg], let b = colors[bg] else { continue }
+        let l = contrast(f.light, b.light), d = contrast(f.dark, b.dark)
+        check(l >= largeMin, "Verlauf \(fg) auf \(bg) hell \(String(format: "%.2f", l)) < 3 (Grafik)")
+        check(d >= largeMin, "Verlauf \(fg) auf \(bg) dunkel \(String(format: "%.2f", d)) < 3 (Grafik)")
+        print(String(format: "Verlauf %-12@ auf %-16@ hell %5.2f  dunkel %5.2f (Grafik)", fg as NSString, bg as NSString, l, d))
+    }
+}
+// Lufttemperatur-Kurve bleibt Systemfarbe `.brown` (Apple-Werte aus dem Gedächtnis, nicht gemessen): hell (162,132,94), dunkel (172,142,104).
+if let card = colors["HydroCard"] {
+    let brownL = contrast(RGB(r: 162.0 / 255, g: 132.0 / 255, b: 94.0 / 255), card.light)
+    let brownD = contrast(RGB(r: 172.0 / 255, g: 142.0 / 255, b: 104.0 / 255), card.dark)
+    check(brownL >= largeMin, "Verlauf .brown hell \(String(format: "%.2f", brownL)) < 3")
+    check(brownD >= largeMin, "Verlauf .brown dunkel \(String(format: "%.2f", brownD)) < 3")
+    print(String(format: "Verlauf .brown (System) auf HydroCard hell %5.2f  dunkel %5.2f (Grafik)", brownL, brownD))
 }
 
 // PlantHero (Startbühne, H11d): Konturfarbe der Zeichnung auf den im Code festen Blatt-/Topffarben (Grafik mind. 3 : 1)

@@ -23,6 +23,8 @@ final class AppState {
     private(set) var client: any DeviceClient
 
     var selection: AppSection = .dashboard
+    /// Einrichtung (N3) erneut öffnen, z. B. aus den Einstellungen. `ContentView` zeigt sie und setzt es zurück.
+    var showSetup = false
     private(set) var connection: ConnectionStatus = .disconnected
     private(set) var deviceInfo: DeviceInfo?
     private(set) var state: DeviceState?
@@ -32,6 +34,8 @@ final class AppState {
     /// Neueste zuerst, höchstens `maxRecentEvents`.
     private(set) var recentEvents: [DeviceEvent] = []
     private(set) var lastError: DeviceError?
+    /// Wann zuletzt ein Zustand vom Gerät ankam (REST oder Live): Grundlage für „Stand vor X Min“.
+    private(set) var lastDataAt: Date?
 
     private let maxRecentEvents = 100
     private var cache: SettingsCache?
@@ -64,6 +68,7 @@ final class AppState {
         connection = .disconnected
         deviceInfo = nil
         state = nil
+        lastDataAt = nil
         settings = nil
         settingsFromCache = false
         recentEvents = []
@@ -101,6 +106,19 @@ final class AppState {
         fallbackTask = nil
     }
 
+    /// App geht in den Hintergrund: Live-Kanal und Rückfall sauber beenden (iOS beendet sie sonst ohnehin
+    /// irgendwann und meldet es verspätet). Werte und Gerät bleiben erhalten. Es wird nichts nachgeholt.
+    func suspend() { stop() }
+
+    /// App wird wieder aktiv: sofort neu verbinden. Der Live-Kanal startet mit frischer Wartezeit
+    /// (`ReconnectPolicy` beginnt bei 0), der Zustand wird einmal per REST nachgeladen (`loadInitialData`).
+    /// Gleich bleibende Kopplung: derselbe Client, kein Steuerbefehl wird erneut gesendet.
+    func resume() {
+        guard liveTask == nil else { return }
+        if connection == .live { connection = .restOnly }
+        start()
+    }
+
     // MARK: Laden
 
     func loadInitialData() async {
@@ -129,6 +147,7 @@ final class AppState {
             let fresh = try await client.state()
             guard gen == generation else { return }
             state = fresh
+            lastDataAt = Date()
             lastError = nil
             if connection == .disconnected { connection = .restOnly }
         } catch let error as DeviceError {
@@ -174,6 +193,7 @@ final class AppState {
             if connection == .live { connection = .restOnly }
         case .state(let newState):
             state = newState
+            lastDataAt = Date()
             connection = .live
         case .event(let event):
             recentEvents.insert(event, at: 0)

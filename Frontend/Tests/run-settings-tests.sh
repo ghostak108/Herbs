@@ -10,8 +10,8 @@ OUT="$(mktemp -d)/settings-tests"
 swiftc -swift-version 5 -default-isolation MainActor -o "$OUT" \
   "$SRC"/Models/*.swift "$SRC"/Client/*.swift "$SRC/App/AppState.swift" \
   "$SRC/Views/Control/ControlRules.swift" "$SRC/Views/Control/ControlModel.swift" \
-  "$SRC/Views/Care/CareRules.swift" "$SRC/Views/Home/HomeRules.swift" "$SRC/Views/Home/PhRules.swift" "$SRC/Views/Dashboard/TileAssessment.swift" \
-  "$SRC"/Views/Settings/SettingsRules.swift "$SRC"/Views/Settings/ThresholdRules.swift "$SRC"/Views/Settings/SettingsModel.swift "$SRC"/Views/Settings/CalibrationModel.swift \
+  "$SRC/Views/Care/CareRules.swift" "$SRC/Views/Home/HomeRules.swift" "$SRC/Views/Climate/ClimateRules.swift" "$SRC/Views/Home/PhRules.swift" "$SRC/Views/Dashboard/TileAssessment.swift" \
+  "$SRC/App/AppMode.swift" "$SRC"/Views/Settings/SettingsMenu.swift "$SRC"/Views/Settings/SettingsRules.swift "$SRC"/Views/Settings/ThresholdRules.swift "$SRC"/Views/Settings/SettingsModel.swift "$SRC"/Views/Settings/CalibrationModel.swift \
   "$FRONTEND/Tests/SettingsTests/main.swift" 2>&1 | grep -E "error|warning" | head -40 || true
 
 "$OUT"
@@ -39,11 +39,35 @@ while IFS= read -r line; do
   case "$line" in *"= .standard"*) ;; *) echo "FEHLER Modus: Vorgabe nicht .standard: $line"; fails=$((fails+1));; esac
 done < <(grep -rhE '@AppStorage\(AppMode\.storageKey\)' "$SRC" --include=*.swift)
 setters=$(grep -rlE '\bappMode\s*=[^=]' "$SRC" --include=*.swift | sed "s|$SRC/||" | sort | tr '\n' ' ')
-if [ "$setters" != "Views/Settings/SettingsView.swift " ]; then
+if [ "$setters" != "Views/Settings/Pages/DisplayPage.swift " ]; then
   echo "FEHLER Modus: appMode wird gesetzt in: $setters"; fails=$((fails+1))
 fi
 if grep -rqE 'UserDefaults.*(appMode|AppMode)|"appMode"' "$SRC" --include=*.swift --exclude=AppMode.swift; then
   echo "FEHLER Modus: appMode wird an anderer Stelle direkt in UserDefaults geschrieben"; fails=$((fails+1))
 fi
 [ "$fails" -eq 0 ] && echo "ok   Modus: Entwicklermodus ab Werk aus, nur der Schalter setzt ihn"
+[ "$fails" -eq 0 ] || exit 1
+
+# Datenschutz-Manifest (Schritt R3): Datei gültig, kein Tracking, keine gesammelten Daten, UserDefaults mit Grund CA92.1
+# (nur app-eigene Daten). Required-Reason-APIs ohne Eintrag (Dateizeitstempel, Systemstartzeit, Speicherplatz,
+# aktive Tastaturen) dürfen im Quelltext nicht vorkommen; kommen sie doch vor, muss das Manifest sie nennen.
+PRIV="$SRC/PrivacyInfo.xcprivacy"
+fails=0
+plutil -lint "$PRIV" >/dev/null || { echo "FEHLER Datenschutz: Manifest ungültig"; fails=$((fails+1)); }
+[ "$(plutil -extract NSPrivacyTracking raw "$PRIV")" = "false" ] || { echo "FEHLER Datenschutz: NSPrivacyTracking nicht false"; fails=$((fails+1)); }
+[ "$(plutil -extract NSPrivacyTrackingDomains raw "$PRIV")" = "0" ] || { echo "FEHLER Datenschutz: Tracking-Domains nicht leer"; fails=$((fails+1)); }
+[ "$(plutil -extract NSPrivacyCollectedDataTypes raw "$PRIV")" = "0" ] || { echo "FEHLER Datenschutz: gesammelte Daten nicht leer"; fails=$((fails+1)); }
+declared=$(plutil -extract NSPrivacyAccessedAPITypes xml1 -o - "$PRIV")
+echo "$declared" | grep -q 'NSPrivacyAccessedAPICategoryUserDefaults' || { echo "FEHLER Datenschutz: UserDefaults nicht deklariert"; fails=$((fails+1)); }
+echo "$declared" | grep -q 'CA92.1' || { echo "FEHLER Datenschutz: Grund CA92.1 fehlt"; fails=$((fails+1)); }
+check_api() { # Muster, Kategorie
+  if grep -rqE "$1" "$SRC" --include=*.swift && ! echo "$declared" | grep -q "$2"; then
+    echo "FEHLER Datenschutz: $2 benutzt, aber nicht im Manifest ($1)"; fails=$((fails+1))
+  fi
+}
+check_api 'creationDate|modificationDate|contentModificationDate|fileModificationDate|attributesOfItem|\bstat\(|getattrlist' NSPrivacyAccessedAPICategoryFileTimestamp
+check_api 'systemUptime|mach_absolute_time' NSPrivacyAccessedAPICategorySystemBootTime
+check_api 'volumeAvailableCapacity|volumeTotalCapacity|systemFreeSize|systemSize|statfs|statvfs' NSPrivacyAccessedAPICategoryDiskSpace
+check_api 'activeInputModes' NSPrivacyAccessedAPICategoryActiveKeyboards
+[ "$fails" -eq 0 ] && echo "ok   Datenschutz: Manifest gültig, kein Tracking, keine undeklarierten Required-Reason-APIs"
 [ "$fails" -eq 0 ] || exit 1

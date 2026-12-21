@@ -54,7 +54,7 @@ private struct ScheduleScaffold<Content: View>: View {
                 HerbsCard(ornament: false, accent: HydroColors.green) {
                     HerbsToggleRow(isOn: $enabled) {
                         VStack(alignment: .leading, spacing: 2) {
-                            Label { Text("Aktiv").font(.herbsCardTitle).foregroundStyle(HydroColors.ink) }
+                            Label { Text("Aktiv").herbsCardTitleStyle().foregroundStyle(HydroColors.ink) }
                                 icon: { Image(systemName: symbol).foregroundStyle(HydroColors.green) }
                             // Beide Texte liegen übereinander (einer unsichtbar): Die Höhe bleibt gleich, nichts springt.
                             ZStack(alignment: .leading) {

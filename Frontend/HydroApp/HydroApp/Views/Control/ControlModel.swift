@@ -34,15 +34,13 @@ final class ControlModel {
 
     /// `plainLanguage`: Texte der einfachen Ansicht („Pumpe“ statt „Tauchpumpe“, Alltagsfehler).
     func setCirculation(_ mode: CirculationSetMode, plainLanguage: Bool = false) async {
-        let label: String = switch (mode, plainLanguage) {
-        case (.on, false): "Tauchpumpe eingeschaltet."
-        case (.off, false): "Tauchpumpe ausgeschaltet."
-        case (.auto, false): "Tauchpumpe folgt wieder dem Zeitplan."
-        case (.on, true): "Die Pumpe läuft jetzt."
-        case (.off, true): "Die Pumpe ist ausgeschaltet."
-        case (.auto, true): "Die Pumpe folgt wieder dem Zeitplan."
+        let label: String = switch mode {
+        case .on: "Tauchpumpe eingeschaltet."
+        case .off: "Tauchpumpe ausgeschaltet."
+        case .auto: "Tauchpumpe folgt wieder dem Zeitplan."
         }
-        await send(.circulationSet(mode), errorText: Self.errorText(plain: plainLanguage)) { _ in label }
+        // E3: In „Pflege“ zeigen Knopf (Pause/Weiter) und Statuspille den neuen Zustand; nur Fehler bekommen eine Karte.
+        await send(.circulationSet(mode), errorText: Self.errorText(plain: plainLanguage), showSuccess: !plainLanguage) { _ in label }
     }
 
     /// Fehlertext-Umsetzer der einfachen Ansicht (`nil` = Standard der Entwickleransicht).
@@ -77,7 +75,7 @@ final class ControlModel {
     /// Ersetzt den Zeitplan der Tauchpumpe durch eine Vorlage. Die Vorlage ersetzt ohnehin die ganze Zeitplan-Liste,
     /// es gibt keinen halbfertigen Entwurf, der bei einem Konflikt verloren gehen könnte.
     func applyTemplate(_ template: ScheduleTemplate) async {
-        await patchSettings(success: "Zeitplan „\(template.title)“ gespeichert. \(template.detail)") { patch in
+        await patchSettings { patch in
             try patch.replaceCirculationSchedules(template.schedules())
         }
     }
@@ -85,13 +83,13 @@ final class ControlModel {
     /// Schaltet das automatische Düngen ein oder aus (`auto_dosing.enabled`). Alle anderen Regelwerte bleiben
     /// unberührt; sie legt die Firmware fest, nicht die App.
     func setAutoDosing(enabled: Bool) async {
-        await patchSettings(success: enabled ? "Automatisches Düngen ist eingeschaltet." : "Automatisches Düngen ist ausgeschaltet.") { patch in
+        await patchSettings { patch in
             patch.setAutoDosingEnabled(enabled)
         }
     }
 
     /// `PUT /settings` als Merge-Patch mit `settings_rev`. Bei `rev_conflict` wird einmal mit der neuen Revision wiederholt.
-    private func patchSettings(success: String, build: (inout SettingsPatch) throws -> Void) async {
+    private func patchSettings(build: (inout SettingsPatch) throws -> Void) async {
         guard !isSending else { return }
         guard let settings = app.settings else {
             feedback = ControlFeedback(kind: .failure, text: "Die Einstellungen sind noch nicht geladen. Versuche es gleich noch einmal.")
@@ -108,8 +106,8 @@ final class ControlModel {
                 try build(&patch)
                 let saved = try await app.client.updateSettings(patch)
                 app.adoptSettings(saved)
-                feedback = ControlFeedback(kind: .success, text: success)
-                return
+                return  // E4: keine Erfolgskarte, Rhythmus-Zeile und Schalter zeigen den neuen Zustand; Fehlerkarten bleiben
+
             } catch let error as DeviceError {
                 if error.code == "rev_conflict", attempt == 0 {
                     if let device = error.conflictSettings {
@@ -135,7 +133,7 @@ final class ControlModel {
     /// nicht doppelt ausführt. Alle anderen Fehler werden nicht wiederholt.
     /// `errorText` ersetzt bei Bedarf den Fehlertext (einfache Ansicht); Standard ist `ControlRules.message`.
     @discardableResult
-    func send(_ command: ControlCommand, errorText: ((DeviceError) -> String)? = nil,
+    func send(_ command: ControlCommand, errorText: ((DeviceError) -> String)? = nil, showSuccess: Bool = true,
               success: (ControlResponse) -> String) async -> ControlResponse? {
         guard !isSending else { return nil }
         isSending = true
@@ -148,7 +146,7 @@ final class ControlModel {
             attempt += 1
             do {
                 let response = try await app.client.control(request)
-                feedback = ControlFeedback(kind: .success, text: success(response))
+                if showSuccess { feedback = ControlFeedback(kind: .success, text: success(response)) }
                 await app.refreshState()
                 return response
             } catch let error as DeviceError {

@@ -5,6 +5,10 @@ struct ContentView: View {
     @Environment(AppState.self) private var app
     @AppStorage(AppMode.storageKey) private var appMode: AppMode = .standard
     @AppStorage(WelcomeRules.seenKey) private var welcomeSeen = false
+    @State private var readStore = MessageReadStore()
+
+    /// Ungelesene wichtige Meldungen fürs Badge am Tab (0 = kein Badge).
+    private var unreadImportant: Int { readStore.unreadImportantCount(app.recentEvents) }
 
     var body: some View {
         @Bindable var app = app
@@ -18,6 +22,7 @@ struct ContentView: View {
                 set: { if let new = $0 { app.selection = new } }
             )) { section in
                 Label(section.title, systemImage: section.systemImage)
+                    .badge(section == .messages ? unreadImportant : 0)
             }
             .navigationSplitViewColumnWidth(min: 170, ideal: 200)
         } detail: {
@@ -28,6 +33,7 @@ struct ContentView: View {
             ForEach(sections) { section in
                 SectionContainer(section: section)
                     .tabItem { Label(section.title, systemImage: section.systemImage) }
+                    .badge(section == .messages ? unreadImportant : 0)
                     .tag(section)
             }
         }
@@ -38,10 +44,10 @@ struct ContentView: View {
         #endif
         }
         .tint(HydroColors.green)
-        .modifier(WelcomeCover(isPresented: Binding(get: { !welcomeSeen }, set: { if !$0 { welcomeSeen = true } })) { openSettings in
-            welcomeSeen = true
-            if openSettings { app.selection = .settings }
-        })
+        .environment(readStore)
+        .modifier(FirstRunCover(isPresented: Binding(get: { !welcomeSeen || app.showSetup },
+                                                     set: { if !$0 { welcomeSeen = true; app.showSetup = false } }),
+                                startInSetup: welcomeSeen))
         // Fällt der gewählte Bereich im neuen Modus weg (oder passt der Startwert nicht zum Modus), zum ersten.
         .onChange(of: appMode) { _, _ in
             if !sections.contains(app.selection), let first = sections.first { app.selection = first }
@@ -104,18 +110,43 @@ struct ConnectionBadge: View {
         .environment(AppState(client: MockDeviceClient(autoDosingDemo: true)))
 }
 
-/// Zeigt den Willkommensbildschirm vollflächig (iPhone/iPad) bzw. als Fenster-Blatt (Mac).
-private struct WelcomeCover: ViewModifier {
+/// Zeigt Willkommen und die Einrichtung vollflächig (iPhone/iPad) bzw. als Fenster-Blatt (Mac).
+/// `startInSetup`: Einrichtung direkt öffnen (Wiederholung aus den Einstellungen), sonst erst Willkommen.
+private struct FirstRunCover: ViewModifier {
     @Binding var isPresented: Bool
-    let onFinish: (Bool) -> Void
+    let startInSetup: Bool
 
     func body(content: Content) -> some View {
         #if os(macOS)
         content.sheet(isPresented: $isPresented) {
-            WelcomeView(onFinish: onFinish).frame(minWidth: 420, minHeight: 640)
+            FirstRunView(startInSetup: startInSetup) { isPresented = false }.frame(minWidth: 420, minHeight: 640)
         }
         #else
-        content.fullScreenCover(isPresented: $isPresented) { WelcomeView(onFinish: onFinish) }
+        content.fullScreenCover(isPresented: $isPresented) { FirstRunView(startInSetup: startInSetup) { isPresented = false } }
         #endif
+    }
+}
+
+/// Willkommen → Einrichtung in einer Abdeckung (zwei Abdeckungen nacheinander öffnen sich unzuverlässig).
+private struct FirstRunView: View {
+    let startInSetup: Bool
+    let close: () -> Void
+    @State private var setup: Bool
+
+    init(startInSetup: Bool, close: @escaping () -> Void) {
+        self.startInSetup = startInSetup
+        self.close = close
+        _setup = State(initialValue: startInSetup)
+    }
+
+    var body: some View {
+        ZStack {
+            if setup {
+                SetupView { _ in close() }.transition(.move(edge: .trailing))
+            } else {
+                WelcomeView { startSetup in if startSetup { setup = true } else { close() } }.transition(.opacity)
+            }
+        }
+        .animation(.smooth(duration: 0.4), value: setup)
     }
 }

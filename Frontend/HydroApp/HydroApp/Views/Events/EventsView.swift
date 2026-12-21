@@ -31,6 +31,7 @@ struct EventsView: View {
                     ForEach(group.events) { event in
                         EventRow(event: event)
                     }
+                    .listRowBackground(HydroColors.card)
                 } header: {
                     HerbsSectionTitle(group.day.formatted(Self.dayStyle))
                 }

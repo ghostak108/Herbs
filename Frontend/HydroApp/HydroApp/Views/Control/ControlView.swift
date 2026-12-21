@@ -12,12 +12,10 @@ struct ControlView: View {
 
 private enum PendingAction: Identifiable {
     case dose(ml: Double)
-    case circulationOff
 
     var id: String {
         switch self {
         case .dose(let ml): "dose-\(ml)"
-        case .circulationOff: "circulation-off"
         }
     }
 }
@@ -56,8 +54,6 @@ private struct ControlContent: View {
             switch action {
             case .dose:
                 Button("Dosieren") { Task { await model.startDosing() } }
-            case .circulationOff:
-                Button("Tauchpumpe ausschalten", role: .destructive) { Task { await model.setCirculation(.off) } }
             }
             Button("Abbrechen", role: .cancel) {}
         } message: { action in
@@ -73,7 +69,7 @@ private struct ControlContent: View {
             AdaptiveStack(spacing: 8) {
                 modeButton("Zeitplan", mode: .auto, current: circulation.mode == .auto) { Task { await model.setCirculation(.auto) } }
                 modeButton("An", mode: .on, current: circulation.mode == .on) { Task { await model.setCirculation(.on) } }
-                modeButton("Aus", mode: .off, current: circulation.mode == .off) { pending = .circulationOff }
+                modeButton("Aus", mode: .off, current: circulation.mode == .off) { Task { await model.setCirculation(.off) } }
             }
             Text("„An“ und „Aus“ gelten, bis „Zeitplan“ gewählt wird oder das Gerät neu startet.")
                 .font(.caption).foregroundStyle(.secondary)
@@ -83,7 +79,7 @@ private struct ControlContent: View {
     @ViewBuilder
     private func modeButton(_ title: String, mode: CirculationSetMode, current: Bool, action: @escaping () -> Void) -> some View {
         if current {
-            Button(action: action) { Text(title).frame(maxWidth: .infinity) }.buttonStyle(.borderedProminent).disabled(model.isSending)
+            Button(action: action) { Text(title).foregroundStyle(HydroColors.onAccent).frame(maxWidth: .infinity) }.buttonStyle(.borderedProminent).disabled(model.isSending)
         } else {
             Button(action: action) { Text(title).frame(maxWidth: .infinity) }.buttonStyle(.bordered).disabled(model.isSending)
         }
@@ -107,7 +103,7 @@ private struct ControlContent: View {
                 Text("Erlaubt: \(ControlRules.number(ControlRules.minVolumeMl)) bis \(ControlRules.number(maxVolume)) ml je Dosierung. Weitere Grenzen (Stundenmenge, Abstand, Tankstand) prüft das Gerät.")
                     .font(.caption).foregroundStyle(.secondary)
                 Button { pending = .dose(ml: model.volumeMl) } label: {
-                    Label("Dosieren …", systemImage: "eyedropper").frame(maxWidth: .infinity)
+                    Label("Dosieren …", systemImage: "eyedropper").foregroundStyle(HydroColors.onAccent).frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent).disabled(model.isSending)
             } else {
@@ -122,7 +118,6 @@ private struct ControlContent: View {
     private func title(for action: PendingAction?) -> String {
         switch action {
         case .dose(let ml): "\(ControlRules.number(ml)) ml dosieren?"
-        case .circulationOff: "Tauchpumpe ausschalten?"
         case nil: ""
         }
     }
@@ -131,8 +126,6 @@ private struct ControlContent: View {
         switch action {
         case .dose(let ml):
             "Es werden \(ControlRules.number(ml)) ml Dünger in den Tank gefördert. Das Gerät kann die Dosierung ablehnen."
-        case .circulationOff:
-            "Die Pumpe bleibt aus, bis du „Zeitplan“ oder „An“ wählst. Die Nährlösung wird dann nicht umgewälzt."
         }
     }
 }

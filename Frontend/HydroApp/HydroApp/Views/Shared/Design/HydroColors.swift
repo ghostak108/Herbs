@@ -13,6 +13,13 @@ enum HydroColors {
     static let sun = Color("HydroSun")
     /// Gelb als Text oder Symbol (Hinweis, „bald nachsehen“).
     static let sunText = Color("HydroSunText")
+    /// Verlauf: Grenzlinien und Kurven (Grafik mindestens 3 : 1 auf der Karte, im Kontrasttest geprüft).
+    static let limit = Color("HydroLimit")
+    static let teal = Color("HydroTeal")
+    static let cyan = Color("HydroCyan")
+    static let indigo = Color("HydroIndigo")
+    /// Luftdruck: ruhiges Grau-Blau (Hintergrundwert, keine Pflanzengröße; nicht mit der Luftfeuchte in Cyan zu verwechseln).
+    static let slate = Color("HydroSlate")
     /// Alarm, „jetzt handeln“.
     static let alert = Color("HydroAlert")
     static let background = Color("HydroBackground")
@@ -31,11 +38,14 @@ extension Metric {
         switch self {
         case .waterTempC: HydroColors.water
         case .ecMsCm: HydroColors.earth
-        case .ph: .indigo
-        case .levelPct: .teal
+        case .ph: HydroColors.indigo
+        case .levelPct: HydroColors.teal
         case .airTempC: .brown
-        case .airHumidityPct: .cyan
+        case .airHumidityPct: HydroColors.cyan
         case .lux: HydroColors.sunText
+        // M2: Luftdruck eigene Farbe (Grau-Blau), Wasserstand wie der Füllstand (derselbe Tank).
+        case .airPressureHpa: HydroColors.slate
+        case .waterLevelPct: HydroColors.teal
         }
     }
 }

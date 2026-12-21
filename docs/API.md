@@ -1,6 +1,6 @@
 # API – Datenvertrag zwischen HydroApp und ESP32
 
-**Status: v1, von Noah freigegeben (2026-12-14); additive Erweiterungen v1.1 (`cycle`) und v1.2 (`auto_dosing`, `ph_guard`), ebenfalls freigegeben.** Diese Datei ist der Vertrag für App **und** Firmware. Änderungen nur mit Eintrag in `ABSTIMMUNG.md` (Entscheidung + Begründung), siehe `APP-WORKFLOW.md` Abschnitt 6.
+**Status: v1, von Noah freigegeben (2026-12-14); additive Erweiterungen v1.1 (`cycle`), v1.2 (`auto_dosing`, `ph_guard`) und v1.3 (`dosing.calibration_source`, `fertilizer_name`, `factory_steps_per_ml`), ebenfalls freigegeben.** Diese Datei ist der Vertrag für App **und** Firmware. Änderungen nur mit Eintrag in `ABSTIMMUNG.md` (Entscheidung + Begründung), siehe `APP-WORKFLOW.md` Abschnitt 6.
 
 Grundlage der Sensor-/Aktor-Liste: `Elektrik-Architektur.drawio` (bei Erstellung V4; seit 2026-12-14 gilt **V5**, 5-V-Budget-Liste, Zusammenfassung in `HARDWARE.md`). Der Vertrag ist dadurch **nicht** geändert, nur die Hinweise zur Hardware. Alle Hardwaredetails sind Vorschläge, nicht gegen Datenblätter geprüft; offene Punkte stehen in Abschnitt 11.
 
@@ -33,7 +33,9 @@ Stand: 2026-12-15 · Zuletzt bearbeitet: Claude (Audit: Kopf, pH-Zeile, Reihenfo
 | `water_temp_C` | °C | DS18B20 | |
 | `ec_mS_cm` | mS/cm | Analoger TDS-Sensor (ADC1, 3,3 V), Stand Budget-Liste 2026-12-14 (vorher Atlas EZO-EC) | Firmware rechnet TDS/Spannung in mS/cm um und kompensiert mit `water_temp_C`; Messbereich des Sensors meist nur bis ca. 2 mS/cm; Skalierung offen (Abschnitt 11) |
 | `ph` | – (einheitenlos) | **pH-Sensor bestellt (Noah, 2026-12-14), Modell offen**; Einbau steht aus | Ohne verbauten Sensor: `null`, Status `not_installed`. Mit Sensor: Wert, Sperrgrenzen über `ph_guard` (v1.2) |
-| `level_pct` | % | Füllstand Tank, GPIO34 (Budget-Liste: Schwimmerschalter) | Schwimmerschalter liefert nur 0 oder 100, siehe Abschnitt 11 |
+| `level_pct` | % | Füllstand Tank, GPIO34 (Budget-Liste: Schwimmerschalter) | Schwimmerschalter liefert nur 0 oder 100, siehe Abschnitt 11. Bleibt der Trockenlaufschutz (`level_empty`, `dry_run_protection`) |
+| `air_pressure_hpa` | hPa | BME280 | **Neu in v1.4 (additiv).** Nur Anzeige. Ohne Sensor `null`, Status `not_installed` |
+| `water_level_pct` | % (0–100, stufenlos) | Ultraschall-Wasserstand (Stückliste Pos. 21, optional) | **Neu in v1.4 (additiv).** Ergänzt `level_pct`, ersetzt es nicht. Ohne Sensor `null`, Status `not_installed` |
 
 `sensor_status` je Messgröße: `ok` · `stale` (Wert älter als 3 Messintervalle) · `error` (Sensor antwortet fehlerhaft) · `missing` (nicht gefunden/Verbindung weg) · `not_installed`.
 
@@ -106,7 +108,9 @@ Momentaufnahme. **Identisch** mit dem `data`-Objekt der WebSocket-Nachricht `sta
     "water_temp_C": 21.0,
     "ec_mS_cm": 1.62,
     "ph": null,
-    "level_pct": 78
+    "level_pct": 78,
+    "air_pressure_hpa": 1013.2,
+    "water_level_pct": null
   },
   "sensor_status": {
     "air_temp_C": "ok",
@@ -115,7 +119,9 @@ Momentaufnahme. **Identisch** mit dem `data`-Objekt der WebSocket-Nachricht `sta
     "water_temp_C": "ok",
     "ec_mS_cm": "ok",
     "ph": "not_installed",
-    "level_pct": "ok"
+    "level_pct": "ok",
+    "air_pressure_hpa": "ok",
+    "water_level_pct": "not_installed"
   },
   "actuators": {
     "circulation": {
@@ -139,6 +145,11 @@ Momentaufnahme. **Identisch** mit dem `data`-Objekt der WebSocket-Nachricht `sta
     "next_check_utc": "2026-12-14T10:20:00Z",
     "last_dose_utc": "2026-12-14T10:15:05Z",
     "dosed_today_ml": 6.0
+  },
+  "climate": {
+    "state": "idle",
+    "reason": null,
+    "effect": "none"
   },
   "alarms": [
     {
@@ -166,6 +177,8 @@ Felderklärung:
 - `actuators.circulation.reason`: `schedule` · `manual` · `failsafe` · `dry_run_protection` (Füllstand zu niedrig, Pumpe wird gesperrt).
 - `actuators.dosing.state`: `idle` · `running` · `blocked` (gesperrt, Grund steht in `alarms`, z. B. `dosing_limit_reached`).
 - `auto_dosing` (**optional**, additiv seit v1.2; fehlt bei älteren Geräten = App zeigt nichts): Zustand der automatischen Düngung (Einstellungen: Abschnitt 8). `state`: `off` (ausgeschaltet oder Parameter nicht vollständig gesetzt) · `idle` (Wert im Bereich, nichts zu tun) · `waiting_mix` (Dosis gegeben, Wartezeit zur Durchmischung, `next_check_utc` = Ende der Wartezeit) · `dosing` (Pumpe läuft für eine automatische Dosis) · `blocked` (gesperrt, `reason` gesetzt). `reason` nur bei `blocked`, sonst `null`: `sensor_error` (EC- oder pH-Sensor meldet Fehler) · `stale_value` (Messwert veraltet) · `out_of_range` (Messwert fehlt oder ist nicht plausibel, z. B. negativ) · `ph_out_of_range` (pH außerhalb `ph_guard`) · `alarm_active` (kritischer Alarm aktiv, auch `failsafe_active`) · `tank_empty` · `pump_off` (Umwälzpumpe steht, bei `dosing.require_circulation`) · `not_calibrated` · `rate_limit` (`max_doses_per_hour`, `dosing.max_per_hour_ml` oder `dosing.min_interval_s`) · `daily_limit` (`max_ml_per_day`). **Unbekannte Gründe zeigt die App als allgemeine Pause.** `next_check_utc` nur bei `waiting_mix`, sonst `null`; `last_dose_utc` `null`, solange es heute keine automatische Dosis gab. `dosed_today_ml` zählt **alle** Dosierungen des Tages (wie `actuators.dosing.dosed_today_ml`). `actuators.dosing.state` bleibt unverändert (`running` auch bei automatischer Dosis).
+- `air_pressure_hpa`, `water_level_pct` (**optional**, additiv seit v1.4): fehlen die Felder (älteres Gerät), gelten sie als `null` mit Status `not_installed`; die App blendet die Anzeige aus. `level_pct` (Schwimmer) bleibt der Trockenlaufschutz; liefert `water_level_pct` Status `ok`, darf die App ihn in der Prozentanzeige nehmen.
+- `climate` (**optional**, additiv seit v1.4; fehlt bei älteren Geräten = App behandelt es als `off`, `reason: sensor_missing`): Zustand der Klimaautomatik (Einstellung `climate_control`, Abschnitt 8). `state`: `off` (aus oder kein Klimasensor) · `idle` (Werte im Rahmen) · `adjusting` (Automatik greift ein) · `blocked` (möchte eingreifen, darf nicht). `reason` und `effect` sind **Schlüsselwörter, keine Freitexte**, `null` erlaubt. Vorschlag `reason`: `sensor_missing`, `disabled`, `too_warm`, `too_cold`, `too_humid`, `too_dry`, `dry_run_protection`, `failsafe`. Vorschlag `effect`: `pump_cycle_shortened`, `pump_cycle_extended`, `none`. **Unbekannte Schlüssel zeigt die App generisch an.** Regelzahlen sind offen (legt Noah mit der Firmware fest).
 - `alarms[].code`: `<messgröße>_low`, `<messgröße>_high` (Schwellwert aus den Einstellungen), `sensor_error:<messgröße>`, `level_empty`, `dosing_limit_reached`, `sd_error`, `time_not_set`, `failsafe_active`. `severity`: `info` · `warning` · `critical`. Die App darf Codes erweitern, **unbekannte Codes müssen als generische Warnung angezeigt werden**.
 
 ---
@@ -266,9 +279,9 @@ Alle Befehle sind ein JSON-Objekt mit `command` und einer vom Client erzeugten `
 
 Die App gibt die Menge in **ml** vor. Die Firmware rechnet über `steps_per_ml` (Abschnitt 8) in Schritte um. Die App kennt keine Schritte.
 
-> **Hardwarehinweis (2026-12-14, Budget-Liste):** Die Dosierpumpe ist jetzt eine **DC-Peristaltikpumpe** (kein Stepper, kein Schrittzähler), geschaltet über einen MOSFET. **Vorschlag, von Noah noch nicht bestätigt:** Das Format bleibt unverändert, ein „Schritt“ bedeutet in der Firmware **1 ms Pumpenlaufzeit**, `steps_per_ml` = ms je ml, `dosed_ml` wird aus der Laufzeit berechnet. Die Beispielwerte unten (1400 Schritte/ml, 2000 Schritte Kalibrierlauf) passen dazu grob zu einer Pumpe mit etwa 0,7 ml/s. Die App ändert sich dadurch nicht.
+> **Hardwarehinweis (2026-12-14, Budget-Liste):** Die Dosierpumpe ist jetzt eine **DC-Peristaltikpumpe** (kein Stepper, kein Schrittzähler), geschaltet über einen MOSFET. **Entschieden (Noah, 2026-12-20, `RESTPLAN.md` Entscheidung 1 = b): 1 Schritt = 10 ms Pumpenlaufzeit.** Das Format bleibt unverändert, `steps_per_ml` = Schritte (je 10 ms) je ml, `dosed_ml` wird aus der Laufzeit berechnet. Die Beispielwerte (140 Schritte/ml, 2000 Schritte Kalibrierlauf = 20 s) passen zu einer Pumpe mit etwa 0,7 ml/s; sie sind **Beispiele, keine Messwerte**.
 >
-> **Folge für die Kalibrierung (Nachtrag 2026-12-14, Rechnung, nicht gemessen):** Die App startet den Kalibrierlauf mit 2000 Schritten (höchstens `hard_limits.max_calibration_steps`, Beispiel 5000). Bei 1 ms je Schritt sind das nur 2 s (höchstens 5 s), bei etwa 0,7 ml/s also nur etwa 1,4 ml. Der Anlauf des DC-Motors fällt bei so kurzen Läufen stark ins Gewicht, und 1,4 ml lassen sich im Messbecher schlecht ablesen. Ohne App-Änderung ginge stattdessen **1 Schritt = 10 ms** (2000 Schritte = 20 s, `steps_per_ml` dann etwa 140). Die Beispielwerte `estimated_duration_s` 25 (2,5 ml) und 10 (Kalibrierlauf) stammen aus der Stepper-Zeit und passen zu keiner der beiden Varianten genau; es sind Beispiele. Entscheidung Noah: `RESTPLAN.md`, Entscheidung 1. Siehe `ABSTIMMUNG.md`, Eintrag 2026-12-14 (5-V-Umbau).
+> **Folge für die Kalibrierung (Nachtrag 2026-12-14, Rechnung, nicht gemessen):** Die App startet den Kalibrierlauf mit 2000 Schritten (höchstens `hard_limits.max_calibration_steps`, Beispiel 5000). Bei 1 ms je Schritt sind das nur 2 s (höchstens 5 s), bei etwa 0,7 ml/s also nur etwa 1,4 ml. Der Anlauf des DC-Motors fällt bei so kurzen Läufen stark ins Gewicht, und 1,4 ml lassen sich im Messbecher schlecht ablesen. Deshalb gilt **1 Schritt = 10 ms** (2000 Schritte = 20 s, bei 0,7 ml/s etwa 14 ml im Messbecher, `steps_per_ml` dann etwa 140). Beispiel `estimated_duration_s` für 2,5 ml: 2,5 × 140 × 10 ms = 3,5 s; Kalibrierlauf 20 s. Siehe `ABSTIMMUNG.md`, Eintrag 2026-12-14 (5-V-Umbau).
 
 ```json
 { "request_id": "2c7e…", "command": "dosing_start", "volume_ml": 2.5 }
@@ -386,10 +399,15 @@ Alle Einstellungen liegen **im Gerät** (Zeitpläne laufen auch ohne App; Entsch
     "ec_mS_cm":         { "min": 1.0, "max": 2.4 },
     "ph":               { "min": null, "max": null },
     "level_pct":        { "min": 20, "max": null },
-    "lux":              { "min": null, "max": null }
+    "lux":              { "min": null, "max": null },
+    "air_pressure_hpa": { "min": null, "max": null },
+    "water_level_pct":  { "min": null, "max": null }
   },
   "dosing": {
-    "steps_per_ml": 1400,
+    "steps_per_ml": 140,
+    "calibration_source": "factory",
+    "fertilizer_name": "Herbs-Dünger",
+    "factory_steps_per_ml": 140,
     "max_single_ml": 5,
     "max_per_hour_ml": 15,
     "min_interval_s": 60,
@@ -432,6 +450,7 @@ Alle Einstellungen liegen **im Gerät** (Zeitpläne laufen auch ohne App; Entsch
     "max_ml_per_day": null
   },
   "ph_guard": { "min": null, "max": null },
+  "climate_control": { "enabled": false },
   "logging": { "interval_s": 10 }
 }
 ```
@@ -441,6 +460,8 @@ Alle Einstellungen liegen **im Gerät** (Zeitpläne laufen auch ohne App; Entsch
 - `schedules`: Zeiten sind **lokale Zeit** der `timezone` (IANA-Name, Sommerzeit macht die Firmware). `days`: `mon`…`sun`. Eine Pumpen-Zeile mit `end_local` < `start_local` läuft über Mitternacht. IDs vergibt die App (kurzer String, eindeutig im Gerät); maximal 8 Zeilen je Liste.
 - `schedules.circulation[].cycle` (**optional**, additiv seit v1.1, Beispiel Zeile `c2`): `{ "on_s": int, "off_s": int }`, beide > 0 (Sekunden). Innerhalb des Fensters (`start_local`…`end_local`) schaltet die Pumpe zu Fensterbeginn **an**, läuft `on_s`, pausiert `off_s` und wiederholt das bis Fensterende; am Fensterende ist immer Schluss (auch mitten in `on_s`). **Ohne `cycle` = Dauerbetrieb im Fenster** (Verhalten von v1). Mehrere Zeilen: Die Pumpe läuft, sobald **eine** aktive Zeile „an“ verlangt (ODER). Ältere Geräte/Firmware ignorieren das Feld, die App liest fehlendes `cycle` als Dauerbetrieb. Das Gerät prüft `on_s > 0` und `off_s > 0` (sonst `422 validation_failed`, Feld `schedules.circulation`); **weitere Grenzen** (kürzeste Einschaltzeit, höchste Schaltzahl je Stunde als `hard_limits`) sind **offen** und werden mit der Firmware festgelegt. `actuators.circulation.reason` bleibt `schedule`, auch in den Pausen eines Zyklus.
 - `auto_dosing` (**optional**, additiv seit v1.2): automatische Düngung, läuft **im Gerät**. Die Zahlen im Beispiel stehen bewusst auf `null`: **Regelparameter legt Noah gemeinsam mit der Firmware fest**, nichts davon ist festgelegt oder geprüft. Das Gerät dosiert nur, wenn `enabled` `true` ist **und alle** Parameter gesetzt sind (sonst Zustand `off`). Regel (Vorschlag): Liegt `ec_mS_cm` unter `target_ec_mS_cm - band_mS_cm`, gibt das Gerät **eine** Portion `dose_ml` (höchstens `min(dosing.max_single_ml, hard_limits.max_single_ml)`), wartet `mix_wait_s` bei laufender Pumpe, misst neu und wiederholt, bis der Wert wieder im Bereich ist. Gesperrt wird bei den Gründen aus Abschnitt 4; alle Prüfungen aus Abschnitt 6 (`hard_limits`, Mindestabstand, Stundenmenge) gelten zusätzlich und bleiben die letzte Grenze. `max_doses_per_hour` und `max_ml_per_day` schützen vor Leck oder Pumpenfehler. Änderung per Merge Patch wie `thresholds`; Werte ≤ 0 → `422 validation_failed` (Feld `auto_dosing`).
+- `dosing.calibration_source`, `dosing.fertilizer_name`, `dosing.factory_steps_per_ml` (**optional**, additiv seit v1.3; fehlen bei älteren Geräten, dann zeigt die App weder „Werk“ noch „Eigener Dünger“): `calibration_source` ist `factory` (Wert aus dem Werk) oder `user` (vom Nutzer kalibriert); unbekannte Werte liest die App als „unbekannt“. `fertilizer_name`: Name des Düngers, zu dem `steps_per_ml` gehört (höchstens 40 Zeichen, `null` erlaubt), per `PUT` änderbar. `factory_steps_per_ml`: Werkswert (> 0) oder `null` (kein Werkswert), **schreibgeschützt** wie `hard_limits`. **Regeln der Firmware:** ein `PUT` mit anderem `dosing.steps_per_ml` setzt `calibration_source` auf `user`, außer der Wert ist genau `factory_steps_per_ml` (dann wieder `factory`: so geht „Zurück auf Werk“ ohne eigenen Befehl). Ein `PUT` auf `calibration_source` oder `factory_steps_per_ml` ergibt `422 validation_failed` (Feld `dosing`), ein zu langer Name ebenfalls (Feld `dosing.fertilizer_name`).
+- `climate_control` (**optional**, additiv seit v1.4): `{ "enabled": bool }`, Standard `false`. **Keine Regelwerte im Vertrag** (Schwellen und Zyklusänderung legt Noah mit der Firmware fest). Fehlt das Feld = aus. Schreiben wie alle Einstellungen per PUT mit `settings_rev`.
 - `ph_guard` (**optional**, additiv seit v1.2): liegt der pH außerhalb `min`/`max` (`null` = keine Grenze), wird **nicht** gedüngt (Grund `ph_out_of_range`). Ohne verbauten pH-Sensor (`sensor_status.ph` = `not_installed`) wirkt die Sperre nicht. Es gibt **keine** pH-Korrektur (kein Dosieren von Säure/Lauge); die App weist nur darauf hin.
 - Zeitplan-Dosierungen unterliegen denselben Prüfungen wie manuelle (Abschnitt 6). Wird eine abgelehnt, entsteht ein Event `dosing_finished` mit `dosed_ml: 0` und `aborted: true` sowie Alarm `dosing_limit_reached`.
 - `logging.interval_s`: Rohintervall der SD-Aufzeichnung (Beispiel 10 s, siehe Abschnitt 11).
@@ -467,7 +488,8 @@ Antwort `200`: die **vollständigen** neuen Einstellungen mit erhöhter `setting
 
 1. App: `dosing_calibrate` mit `steps: 2000` senden (Pumpe fördert in ein Messgefäß).
 2. Nutzer wiegt/misst die geförderte Menge in ml.
-3. App rechnet `steps_per_ml = steps / gemessene_ml` und sendet es per `PUT /settings` (`dosing.steps_per_ml`).
+3. App rechnet `steps_per_ml = steps / gemessene_ml` und sendet es per `PUT /settings` (`dosing.steps_per_ml`); das Gerät setzt `calibration_source` auf `user` (v1.3).
+4. **Zurück auf Werk (v1.3):** App sendet `dosing.steps_per_ml = factory_steps_per_ml`; das Gerät setzt `calibration_source` auf `factory`.
 
 ---
 
@@ -511,6 +533,7 @@ Damit der Mock und das echte Gerät austauschbar sind (Protokoll `DeviceClient`)
 - Mock simuliert: Tag/Nacht-Verlauf bei `lux` und `air_temp_C`, langsame Drift bei `water_temp_C` und `ec_mS_cm`, `level_pct` sinkt langsam, springt beim Nachfüllen.
 - Mock soll **mindestens** diese Fehlerfälle auslösen können: `409 dosing_limit_reached`, `409 dry_run_protection`, `409 rev_conflict`, Timeout, getrennte WebSocket-Verbindung, `sensor_status: error`.
 - Mock-`history` erzeugt Daten mit `res_s`-Logik (Anhebung von `res`, Obergrenze 1000 Punkte, `null`-Lücken).
+- Ab v1.4 simuliert der Mock `air_pressure_hpa` (langsame Drift) und `water_level_pct` (sinkend) und kann „ohne Sensoren“ und „Sensor ausgefallen“ (`error`, Wert `null`) auslösen; `climate` bleibt ohne Regel `off`/`idle` (Regel erst in M3).
 - Kein Mock-Sonderweg: der Mock hält sich an dieselben Prüfungen der Dosierung wie die Firmware (Abschnitt 6).
 
 ---
@@ -522,7 +545,7 @@ Damit der Mock und das echte Gerät austauschbar sind (Protokoll `DeviceClient`)
 | Füllstand: analog (Prozent) oder nur Schaltsensor? | **Seit der Budget-Liste: Schwimmerschalter** an GPIO34 (externer Pull-up nötig), `level_pct` nur 0/100. Die App kann „OK/Niedrig“ schon (Toolbar-Menü), Standard ist aber noch „Prozent“. Offen: Standard umstellen (kleine App-Änderung, `RESTPLAN.md`) |
 | EC-Skalierung und Temperaturkompensation | Seit der Budget-Liste analoger TDS-Sensor (vorher Atlas EZO-EC mit µS/cm). Er liefert eine Spannung; Umrechnung in `ec_mS_cm`, Temperaturkompensation per `water_temp_C` und Kalibrierung mit Referenzlösung (Stückliste Z1) in der Firmware. Messbereich und Genauigkeit laut Händlerangaben begrenzt (ca. 2 mS/cm, ca. ±10 %), nicht geprüft |
 | Pumpendaten (Stromaufnahme, Förderrate) | Dosierdauer (`estimated_duration_s`), `hard_limits` und Netzteil (jetzt 5 V USB-C, 2-3 A) hängen davon ab |
-| Dosierung nach Laufzeit statt Schritten | Siehe Hardwarehinweis in Abschnitt 6; Vorschlag „1 Schritt = 1 ms“ braucht Noahs Ja. Bei einer DC-Pumpe ist die Mindestmenge 0,1 ml fraglich (Anlaufträgheit, Menge streut stark); evtl. höhere Mindestmenge festlegen |
+| Dosierung nach Laufzeit statt Schritten | Siehe Hardwarehinweis in Abschnitt 6; **entschieden: 1 Schritt = 10 ms** (Noah, 2026-12-20). Offen bleibt: Bei einer DC-Pumpe ist die Mindestmenge 0,1 ml fraglich (Anlaufträgheit, Menge streut stark); evtl. höhere Mindestmenge festlegen |
 | Verlauf ohne microSD | Die Budget-Liste enthält kein SD-Modul. Ohne SD müsste der Verlauf im Flash des ESP32 liegen (stark begrenzt, z. B. nur wenige Tage bei grobem Raster) oder die App speichert mit. Entscheidung Noah |
 | Rohintervall der SD-Aufzeichnung | 10 s ist ein Beispiel; bestimmt SD-Verschleiß und kleinste `res` |
 | `GET /state` ohne Token lesbar? | Komfort (Widget, schnelle Anzeige) gegen Sicherheit; Vorschlag: zunächst **mit** Token |
@@ -544,3 +567,5 @@ Damit der Mock und das echte Gerät austauschbar sind (Protokoll `DeviceClient`)
 | 2026-12-14 | v1 (Konsistenz) | Zwischenstand: restliche Stepper-/Atlas-/V4-Hinweise auf V5 gebracht (Grundlage, Füllstand, RTC optional, SD offen, Überschrift Dosierpumpe, Abschnitt 11), Rechnung zum Kalibrierlauf bei 1 ms bzw. 10 ms je Schritt. **Keine Formatänderung** (Claude) |
 | 2026-12-14 | v1.1 (additiv) | `schedules.circulation[].cycle` `{on_s, off_s}` optional (Phase 12, von Noah freigegeben). Ohne `cycle` = Dauerbetrieb im Fenster, ältere Geräte bleiben gültig. Grenzen (`hard_limits` für Zyklen) offen (Claude) |
 | 2026-12-14 | v1.2 (additiv) | `auto_dosing` (Einstellungen und Zustand), `ph_guard`, Ereignisse `auto_dose_started`/`auto_dose_finished`/`auto_dosing_blocked` (Schritt 13a, von Noah freigegeben). Alle Felder optional, ältere Geräte bleiben gültig; Parameterwerte offen (Claude) |
+| 2026-12-20 | v1.3 (additiv) | `dosing.calibration_source` (`factory`/`user`), `dosing.fertilizer_name`, `dosing.factory_steps_per_ml` (Schritt 14a, von Noah freigegeben); Entscheidung 1: **1 Schritt = 10 ms**, Beispielwerte auf 140 Schritte/ml und 3,5 s/20 s umgestellt. Alle neuen Felder optional, ältere Geräte bleiben gültig (Claude) |
+| 2026-12-21 | v1.4 (additiv) | Messfelder `air_pressure_hpa` (hPa, BME280) und `water_level_pct` (%, Ultraschall, optional; `level_pct` bleibt Schwimmer/Trockenlaufschutz), Zustand `climate` `{state, reason, effect}`, Einstellung `climate_control` `{enabled}`, `thresholds` für die zwei neuen Felder (Schritt M1, von Noah freigegeben). Alle Felder optional, ältere Geräte bleiben gültig; keine Regelwerte, Alarmcode für Wasserstand bewusst noch nicht festgelegt (Claude) |

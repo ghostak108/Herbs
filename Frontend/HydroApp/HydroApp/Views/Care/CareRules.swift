@@ -104,15 +104,21 @@ nonisolated struct WaterActions: Sendable, Equatable {
 }
 
 nonisolated enum CareRules {
-    /// Im Zeitplanbetrieb ist „Dauerhaft an“ der Hauptknopf, sonst „Zurück zum Zeitplan“ (die Automatik hat Vorrang vor Handarbeit).
-    static func waterActions(for mode: CirculationMode) -> WaterActions {
+    /// E3: Der Hauptknopf zeigt den Zustand. Läuft die Pumpe (Zeitplan oder Dauerbetrieb): **Pause** (= `off`, ohne Dialog, jederzeit umkehrbar).
+    /// Ist sie pausiert: **Weiter** (= zurück zum Zeitplan). „Dauerhaft einschalten“ bzw. „Zurück zum Zeitplan“ liegen im Menü „Mehr“.
+    /// E4: Steht die Pumpe gerade in einer Zeitplanpause (`running == false`), ist „Pause“ sinnlos: Hauptknopf wird „Jetzt einschalten“.
+    static func waterActions(for mode: CirculationMode, running: Bool = true) -> WaterActions {
         switch mode {
-        case .auto: WaterActions(primary: .on, more: [.off])
-        case .on: WaterActions(primary: .auto, more: [.off])
+        case .auto where !running: WaterActions(primary: .on, more: [])
+        case .auto: WaterActions(primary: .off, more: [.on])
+        case .on: WaterActions(primary: .off, more: [.auto])
         case .off: WaterActions(primary: .auto, more: [.on])
         case .failsafe, .unknown: WaterActions(primary: .auto, more: [.on, .off])
         }
     }
+
+    /// Ist der Hauptknopf „Pause“ (Pumpe läuft nach Zeitplan oder von Hand)? Sonst „Weiter“.
+    static func primaryIsPause(_ mode: CirculationMode) -> Bool { mode == .auto || mode == .on }
 
     // MARK: Zyklen in Alltagssprache
 
@@ -184,12 +190,12 @@ nonisolated enum CareRules {
         switch (circulation.on, circulation.mode) {
         case (true, .on):
             return CareStatus(level: .good, headline: "Das Wasser läuft",
-                              detail: "Du hast die Pumpe eingeschaltet. Sie bleibt an, bis du „Zurück zum Zeitplan“ wählst.")
+                              detail: "Du hast die Pumpe eingeschaltet. Sie bleibt an, bis du „Zurück zum Zeitplan“ wählst oder pausierst.")
         case (true, _):
             return CareStatus(level: .good, headline: "Das Wasser läuft", detail: "Die Pumpe folgt dem Zeitplan.")
         case (false, .off):
-            return CareStatus(level: .notice, headline: "Die Pumpe ist aus",
-                              detail: "Du hast sie ausgeschaltet. Ohne laufendes Wasser bekommen die Pflanzen nichts. Wähle „Zurück zum Zeitplan“, damit sie wieder von selbst läuft.")
+            return CareStatus(level: .notice, headline: "Pausiert: die Pflanzen bekommen kein Wasser",
+                              detail: "Tippe auf „Weiter“, dann läuft die Pumpe wieder nach Zeitplan.")
         case (false, .auto):
             return CareStatus(level: .good, headline: "Das Wasser macht gerade Pause",
                               detail: "Nach dem Zeitplan startet die Pumpe von selbst wieder.")

@@ -173,16 +173,40 @@ func run() async {
     await run.value
     check(cal.phase == .measuring, "nach dem Lauf: Messung eingeben (\(cal.phase))")
     check(cal.proposal == nil, "ohne Eingabe kein Vorschlag")
-    cal.measuredText = "1,43"
-    check(cal.proposal == 1398.6 && cal.warning == nil, "Vorschlag 1398,6 ohne Warnung")
+    cal.measuredText = "14,3"
+    check(cal.proposal == 139.9 && cal.warning == nil, "Vorschlag 139,9 ohne Warnung")
     cal.measuredText = "0,3"
     check(cal.warning != nil, "Warnung bei unplausiblem Wert")
-    cal.measuredText = "1,43"
+    cal.measuredText = "14,3"
     await mock.setFault(.revConflict, enabled: true)
     await cal.save()
-    check(cal.phase == .done(stepsPerMl: 1398.6), "Kalibrierung gesichert trotz rev_conflict (\(cal.phase))")
-    check(app.settings?.dosing.stepsPerMl == 1398.6 && app.settings?.deviceName == "Hydro Bad", "steps_per_ml gesetzt, andere Felder erhalten")
+    check(cal.phase == .done(stepsPerMl: 139.9), "Kalibrierung gesichert trotz rev_conflict (\(cal.phase))")
+    check(app.settings?.dosing.stepsPerMl == 139.9 && app.settings?.deviceName == "Hydro Bad", "steps_per_ml gesetzt, andere Felder erhalten")
     check(app.state?.actuators.dosing.calibrated == true, "State: kalibriert")
+
+    // 10b. Dünger-Zustand (14b)
+    let userDosing = app.settings?.dosing ?? DosingSettings(stepsPerMl: 0, maxSingleMl: 1, maxPerHourMl: 1, minIntervalS: 0, requireCirculation: false)
+    check({ if case .user = SettingsRules.fertilizerState(userDosing) { true } else { false } }(), "nach Kalibrierung: eigener Dünger (\(String(describing: userDosing.calibrationSource)))")
+    check(SettingsRules.canResetToFactory(userDosing) == ((userDosing.factoryStepsPerMl ?? 0) > 0), "Zurück auf Werk nur mit Werkswert")
+    let reset = CalibrationModel(app: app, maxAttempts: 2)
+    let resetResult = await reset.resetToFactory()
+    check(resetResult == nil && app.settings?.dosing.calibrationSource == .factory && app.settings?.dosing.stepsPerMl == 140, "Zurück auf Werk: Quelle factory, 140 Schritte/ml (\(resetResult ?? "ok"))")
+    check(SettingsRules.fertilizerState(app.settings!.dosing) == .factory(name: app.settings?.dosing.fertilizerName ?? "Herbs-Dünger"), "Standardanzeige = Werk")
+    check(!SettingsRules.canResetToFactory(app.settings!.dosing), "schon Werk → kein Zurücksetzen")
+    var old = app.settings!.dosing
+    old.calibrationSource = nil
+    check(SettingsRules.fertilizerState(old) == .none && !SettingsRules.canResetToFactory(old), "älteres Gerät (nil): weder Werk noch Eigener Dünger")
+    old.calibrationSource = .user; old.factoryStepsPerMl = nil
+    check(!SettingsRules.canResetToFactory(old), "ohne Werkswert: Zurück auf Werk ausgeblendet")
+    old.calibrationSource = .unknown
+    check(SettingsRules.fertilizerState(old) == .none, "unbekannte Quelle: nichts anzeigen")
+    check(SettingsRules.runSeconds(steps: 2000) == 20 && SettingsRules.cleanedFertilizerName("  ") == nil && SettingsRules.cleanedFertilizerName(String(repeating: "a", count: 60))?.count == 40, "Laufzeit 20 s, Name leer → nil, auf 40 gekürzt")
+    check(SettingsRules.measurementWarning(steps: 2000, measuredMl: 14) == nil && SettingsRules.measurementWarning(steps: 2000, measuredMl: 0.5) != nil && SettingsRules.measurementWarning(steps: 2000, measuredMl: 200) != nil, "Plausibilität der Menge (14 ml ok, 0,5 und 200 Warnung)")
+    let wiz = CalibrationModel(app: app, maxAttempts: 2)
+    check(wiz.stepNumber == 1, "Assistent beginnt bei Schritt 1")
+    wiz.next(); wiz.next(); wiz.next()
+    check(wiz.stepNumber == 3, "Schritt 3 = Testlauf bereit, nicht weiter")
+    wiz.back(); check(wiz.stepNumber == 2, "zurück zu Schritt 2")
 
     // 11. Kalibrierlauf abgelehnt (Pumpe belegt)
     clock.advance(3700)
@@ -229,6 +253,57 @@ func thresholdRuleChecks() {
     check(ThresholdRules.snap(22.26, metric: .waterTempC) == 22.5, "auf 0,5 °C gerundet")
 }
 thresholdRuleChecks()
+
+/// Menüaufbau der Einstellungen (N1): Standard und Entwicklermodus getrennt, Sensoren ohne Gerätewert fehlen.
+func menuChecks() {
+    let std = SettingsMenu.items(mode: .standard, hasSettings: true, hasFertilizer: true)
+    check(std == [.connection, .device, .fertilizer, .notifications, .display], "Standard: kurze Liste in fester Reihenfolge")
+    let dev = SettingsMenu.items(mode: .developer, hasSettings: true, hasFertilizer: true)
+    check(dev == [.connection, .device, .fertilizer, .notifications, .data, .dosing, .schedules, .display], "Entwickler: Technik vor Ansicht")
+    check(!std.contains(.data) && !std.contains(.dosing) && !std.contains(.schedules), "Standard zeigt keine Technikseiten")
+    check(!SettingsMenu.items(mode: .standard, hasSettings: true, hasFertilizer: false).contains(.fertilizer), "ohne Düngerquelle keine Zeile Dünger")
+    check(!SettingsMenu.items(mode: .developer, hasSettings: true, hasFertilizer: false).contains(.fertilizer), "auch im Entwicklermodus ohne Düngerquelle keine Zeile")
+    for mode in AppMode.allCases {
+        check(SettingsMenu.items(mode: mode, hasSettings: false, hasFertilizer: true) == [.connection, .display], "ohne Geräteeinstellungen nur Verbindung und Ansicht (\(mode))")
+        let list = SettingsMenu.items(mode: mode, hasSettings: true, hasFertilizer: true)
+        check(Set(list).count == list.count, "keine Seite doppelt (\(mode))")
+    }
+    check(SettingsPage.allCases.allSatisfy { !$0.title.isEmpty && !$0.symbol.isEmpty }, "jede Seite hat Titel und Symbol")
+
+    check(SettingsMenu.dataMetrics(sensors: nil) == SettingsMenu.metricOrder, "ohne Statusangabe alle sieben Messwerte")
+    // v1.4 (M1, kein UI): Luftdruck und Wasserstand (Ultraschall) kommen erst mit M2 in die Liste.
+    let shownMetrics = Set(Metric.allCases).subtracting([.airPressureHpa, .waterLevelPct])
+    check(SettingsMenu.metricOrder.count == shownMetrics.count && Set(SettingsMenu.metricOrder) == shownMetrics, "Reihenfolge deckt alle bisher angezeigten Messwerte ab (neue erst in M2)")
+    let status = MetricMap<SensorStatus>([.ph: .notInstalled, .lux: .notInstalled, .waterTempC: .ok, .ecMsCm: .error])
+    let shown = SettingsMenu.dataMetrics(sensors: status)
+    check(!shown.contains(.ph) && !shown.contains(.lux), "nicht verbaute Sensoren erscheinen nicht")
+    check(shown.contains(.ecMsCm) && shown.contains(.waterTempC), "Sensoren mit Fehler oder ok bleiben (Grenzen trotzdem einstellbar)")
+    check(shown.first == .waterTempC, "Reihenfolge wie im Dashboard")
+
+    var input = SettingsMenu.Summary(connection: "Verbunden", deviceName: "Herbs", fertilizerName: "Herbs-Dünger", notificationsOn: true,
+                                     metricCount: 5, calibrated: true, scheduleRows: 3, developer: false)
+    check(SettingsMenu.summary(.connection, input) == "Verbunden", "Kurzfassung Verbindung")
+    check(SettingsMenu.summary(.device, input) == "Herbs", "Kurzfassung Name")
+    check(SettingsMenu.summary(.fertilizer, input) == "Herbs-Dünger", "Kurzfassung Dünger")
+    check(SettingsMenu.summary(.notifications, input) == "an", "Kurzfassung Benachrichtigen an")
+    input.notificationsOn = false
+    check(SettingsMenu.summary(.notifications, input) == "aus", "Kurzfassung Benachrichtigen aus")
+    check(SettingsMenu.summary(.data, input) == "5 Messwerte", "Kurzfassung Messwerte")
+    input.metricCount = 1
+    check(SettingsMenu.summary(.data, input) == "1 Messwert", "Einzahl bei einem Messwert")
+    check(SettingsMenu.summary(.dosing, input) == "kalibriert", "Kurzfassung Dosierung")
+    input.calibrated = false
+    check(SettingsMenu.summary(.dosing, input) == "nicht kalibriert", "Kurzfassung Dosierung unkalibriert")
+    check(SettingsMenu.summary(.schedules, input) == "3 Einträge", "Kurzfassung Zeitpläne")
+    check(SettingsMenu.summary(.display, input) == "Standard", "Kurzfassung Ansicht Standard")
+    input.developer = true
+    check(SettingsMenu.summary(.display, input) == "Entwicklermodus", "Kurzfassung Ansicht Entwickler")
+    check(SettingsMenu.limitsSummary(Threshold(min: nil, max: nil)) == "keine Grenze", "Kurzfassung ohne Grenzen")
+    check(SettingsMenu.limitsSummary(Threshold(min: 12, max: 28.5)).hasSuffix("bis 28,5") || SettingsMenu.limitsSummary(Threshold(min: 12, max: 28.5)).hasSuffix("bis 28.5"), "Kurzfassung beider Grenzen")
+    check(SettingsMenu.limitsSummary(Threshold(min: 5.5, max: nil)).hasPrefix("ab 5"), "Kurzfassung nur Untergrenze")
+    check(SettingsMenu.limitsSummary(Threshold(min: nil, max: 30)) == "bis 30", "Kurzfassung nur Obergrenze")
+}
+menuChecks()
 
 await run()
 print("\(checks - failures) von \(checks) Prüfungen ok")

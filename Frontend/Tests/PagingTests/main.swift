@@ -70,5 +70,16 @@ for off in stride(from: -50 as CGFloat, through: 4000, by: 1) {
     check(!(settled > 4 && settled < 866), "Sicherheitsnetz lässt \(off) zwischen den Seiten")
 }
 
+// Knopf-Ziele (N2d): immer exakte Ruhelagen, vom Sicherheitsnetz unangetastet und von `target` bei Stillstand nicht verschoben.
+for page: CGFloat in [1, 50, 874, 1300, 3000] {
+    let vals = PagingRules.restOffset(toValues: true, pageHeight: page), stage = PagingRules.restOffset(toValues: false, pageHeight: page)
+    check(vals == page && stage == 0, "restOffset Seitenhöhe \(Int(page))")
+    check(PagingRules.restCorrection(offset: vals, pageHeight: page) == nil, "Werte-Ruhelage bleibt bei Seitenhöhe \(Int(page))")
+    check(PagingRules.restCorrection(offset: stage, pageHeight: page) == nil, "Bühnen-Ruhelage bleibt bei Seitenhöhe \(Int(page))")
+    check(PagingRules.target(start: vals, proposed: vals, velocity: 0, pageHeight: page) == nil, "Stillstand auf Werten bleibt (Seitenhöhe \(Int(page)))")
+    check(PagingRules.target(start: stage, proposed: stage, velocity: 0, pageHeight: page) == 0, "Stillstand auf Bühne bleibt (Seitenhöhe \(Int(page)))")
+}
+check(PagingRules.restOffset(toValues: true, pageHeight: -5) == 0, "restOffset ohne gültige Seitenhöhe")
+
 print(failures == 0 ? "Paging-Tests ok (\(checks) Prüfungen)" : "Paging-Tests: \(failures) Fehler von \(checks)")
 exit(failures == 0 ? 0 : 1)

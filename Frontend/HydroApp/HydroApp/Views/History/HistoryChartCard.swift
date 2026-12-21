@@ -17,7 +17,7 @@ struct HistoryChartCard: View {
           VStack(alignment: .leading, spacing: 8) {
             AdaptiveStack(spacing: 4) {
                 HStack(alignment: .firstTextBaseline) {
-                    Text(metric.title).font(.herbsCardTitle)
+                    Text(metric.title).herbsCardTitleStyle()
                     if !metric.unit.isEmpty {
                         Text(metric.unit).font(.subheadline).foregroundStyle(.secondary)
                     }
@@ -137,13 +137,13 @@ struct HistoryChart: View {
 
             if let min = lower {
                 RuleMark(y: .value("Untere Grenze", min))
-                    .foregroundStyle(.orange.opacity(0.75))
-                    .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 3]))
+                    .foregroundStyle(HydroColors.limit)
+                    .lineStyle(StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
             }
             if let max = upper {
                 RuleMark(y: .value("Obere Grenze", max))
-                    .foregroundStyle(.orange.opacity(0.75))
-                    .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 3]))
+                    .foregroundStyle(HydroColors.limit)
+                    .lineStyle(StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
             }
 
             if let selection {

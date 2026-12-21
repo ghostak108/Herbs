@@ -26,6 +26,8 @@ enum LinkState: Equatable {
     case needsPairing(FoundDevice)
     case connected(FoundDevice)
     case failed(String)
+    /// iOS verweigert den Zugriff auf das lokale Netzwerk (R2): Hinweiskarte statt Fehlertext.
+    case localNetworkDenied
 }
 
 /// Wählt zwischen Mock und echtem Gerät, findet das Gerät (Bonjour oder manuelle Adresse), koppelt es
@@ -46,11 +48,16 @@ final class ConnectionManager {
     private var activeDevice: FoundDevice?
     private var disconnectedSince: Date?
 
+    /// Standardtext, wenn nichts gefunden wurde (die Einrichtung zeigt dann nur ihre Prüfliste).
+    static let notFoundText = "Kein Hydro-Gerät gefunden. Ist es eingeschaltet und im selben 2,4-GHz-WLAN? Sonst die Adresse manuell eintragen."
+
     private enum Key {
         static let source = "deviceSource"
         static let mode = "connectionMode"
         static let manualHost = "manualHost"
         static let lastEndpoint = "lastDeviceEndpoint"
+        /// Nur Debug: simuliert „gesperrt“, weil der Simulator Local Network Privacy nicht kennt.
+        static let debugDenied = "debugLocalNetworkDenied"
     }
 
     init(app: AppState, tokens: TokenStore = TokenStore(), defaults: UserDefaults = .standard) {
@@ -99,7 +106,18 @@ final class ConnectionManager {
     func connect() {
         guard source == .device else { return }
         connectTask?.cancel()
+        state = .searching
         connectTask = Task { await performConnect() }
+    }
+
+    /// Aus der Hinweiskarte: auf „Manuelle Adresse“ umstellen, ohne zu suchen (die Adresse fehlt noch).
+    func preferManualAddress() {
+        defaults.set(ConnectionMode.manual.rawValue, forKey: Key.mode)
+    }
+
+    /// Zurück aus den iOS-Einstellungen: nur bei „gesperrt“ neu versuchen (sonst läuft die Verbindung weiter).
+    func retryIfDenied() {
+        if case .localNetworkDenied = state { connect() }
     }
 
     // MARK: Suchen
@@ -122,16 +140,21 @@ final class ConnectionManager {
             }
             found = [device]
         } else {
+            #if DEBUG
+            if defaults.bool(forKey: Key.debugDenied) { state = .localNetworkDenied; return }
+            #endif
             // 1. zuletzt benutzte Adresse (schnell), 2. Bonjour, 3. `hydro.local` aus API.md
             if let last = defaults.string(forKey: Key.lastEndpoint).flatMap(DeviceEndpoint.parse),
                let device = await DeviceDiscovery.probe(last, timeout: 2) {
                 found = [device]
             }
             var hint: String?
+            var denied = false
             if found.isEmpty && !Task.isCancelled {
                 let result = await DeviceDiscovery.discover()
                 found = result.devices
                 hint = result.hint
+                denied = result.localNetworkDenied
             }
             if found.isEmpty && !Task.isCancelled,
                let device = await DeviceDiscovery.probe(.defaultHost, timeout: 3) {
@@ -139,7 +162,8 @@ final class ConnectionManager {
             }
             if found.isEmpty {
                 if !Task.isCancelled {
-                    state = .failed(hint ?? "Kein Hydro-Gerät gefunden. Ist es eingeschaltet und im selben 2,4-GHz-WLAN? Sonst die Adresse manuell eintragen.")
+                    if denied { state = .localNetworkDenied; return }
+                    state = .failed(hint ?? Self.notFoundText)
                 }
                 return
             }

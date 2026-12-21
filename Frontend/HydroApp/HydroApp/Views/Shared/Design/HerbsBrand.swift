@@ -44,6 +44,8 @@ struct HerbsLogo: View {
 struct HerbsWordmark: View {
     var tagline: String?
     var color: Color = HerbsColors.cream
+    /// `false`: Untertitel in normaler Schreibung (besser lesbar als gesperrte Versalien, A7).
+    var uppercaseTagline = true
 
     var body: some View {
         VStack(spacing: 14) {
@@ -51,8 +53,13 @@ struct HerbsWordmark: View {
             Text("HERBS").font(.herbsWordmark).kerning(3).padding(.leading, 3).foregroundStyle(color)
                 .accessibilityLabel("Herbs").accessibilityAddTraits(.isHeader)
             if let tagline {
-                Text(tagline.uppercased()).font(.herbsOverline).kerning(2).padding(.leading, 2).multilineTextAlignment(.center)
-                    .foregroundStyle(color)
+                if uppercaseTagline {
+                    Text(tagline.uppercased()).font(.herbsOverline).kerning(2).padding(.leading, 2).multilineTextAlignment(.center)
+                        .foregroundStyle(color)
+                } else {
+                    Text(tagline).font(.callout).dynamicTypeSize(...DynamicTypeSize.accessibility1)
+                        .multilineTextAlignment(.center).foregroundStyle(color)
+                }
             }
         }
     }

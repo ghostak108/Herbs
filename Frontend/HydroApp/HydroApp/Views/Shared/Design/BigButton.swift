@@ -23,6 +23,7 @@ struct BigButton: View {
     let action: () -> Void
 
     @ScaledMetric(relativeTo: .body) private var minHeight = 56.0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(_ title: String, systemImage: String? = nil, style: Style = .primary, action: @escaping () -> Void) {
         self.title = title
@@ -34,7 +35,12 @@ struct BigButton: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 10) {
-                if let systemImage { Image(systemName: systemImage).accessibilityHidden(true) }
+                if let systemImage {
+                    Image(systemName: systemImage)
+                        .contentTransition(.symbolEffect(.replace))
+                        .animation(reduceMotion ? nil : .default, value: systemImage)
+                        .accessibilityHidden(true)
+                }
                 Text(title).multilineTextAlignment(.center)
             }
             .font(.hydroLabel)

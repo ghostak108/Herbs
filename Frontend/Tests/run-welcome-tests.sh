@@ -7,6 +7,6 @@ SRC="$FRONTEND/HydroApp/HydroApp"
 OUT="$(mktemp -d)/welcome-tests"
 
 swiftc -swift-version 5 -default-isolation MainActor -o "$OUT" \
-  "$SRC/Views/Welcome/WelcomeRules.swift" "$FRONTEND/Tests/WelcomeTests/main.swift" 2>&1 | grep -E "error|warning" | head -40 || true
+  "$SRC/Views/Welcome/WelcomeRules.swift" "$SRC/Views/Welcome/SetupRules.swift" "$FRONTEND/Tests/WelcomeTests/main.swift" 2>&1 | grep -E "error|warning" | head -40 || true
 
 "$OUT"

@@ -12,6 +12,8 @@ nonisolated struct DiscoveryResult: Sendable {
     var devices: [FoundDevice]
     /// Hinweis für den Nutzer, wenn nichts gefunden wurde und der Grund bekannt ist.
     var hint: String?
+    /// iOS meldet: Zugriff auf das lokale Netzwerk verweigert (R2). Nur gesetzt, wenn kein Gerät gefunden wurde.
+    var localNetworkDenied = false
 }
 
 /// Bonjour-Suche (`_http._tcp`, API.md Abschnitt 1).
@@ -27,8 +29,10 @@ nonisolated enum DeviceDiscovery {
         let browser = NWBrowser(for: .bonjour(type: "_http._tcp", domain: nil), using: .tcp)
         browser.stateUpdateHandler = { state in
             switch state {
-            case .waiting, .failed: box.setBlocked(true)
-            case .ready: box.setBlocked(false)
+            case .waiting(let error), .failed(let error):
+                box.setBlocked(true)
+                if LocalNetworkRules.isDenied(error: error) { box.setDenied(true) }
+            case .ready: box.setBlocked(false); box.setDenied(false)
             default: break
             }
         }
@@ -42,7 +46,7 @@ nonisolated enum DeviceDiscovery {
         await withTaskGroup(of: FoundDevice?.self) { group in
             for service in services {
                 group.addTask {
-                    guard let endpoint = await resolve(service.endpoint) else { return nil }
+                    guard let endpoint = await resolve(service.endpoint, onDenied: { box.setDenied(true) }) else { return nil }
                     return await probe(endpoint)
                 }
             }
@@ -54,11 +58,12 @@ nonisolated enum DeviceDiscovery {
         for device in found { unique[device.id] = device }
         let devices = unique.values.sorted { $0.info.deviceName < $1.info.deviceName }
 
+        let denied = LocalNetworkRules.shouldShowDenied(signalSeen: box.denied, devicesFound: devices.count)
         var hint: String?
         if devices.isEmpty && box.blocked {
             hint = "Bonjour ist nicht erreichbar. Prüfe, ob die App auf das lokale Netzwerk zugreifen darf, oder trage die Adresse manuell ein."
         }
-        return DiscoveryResult(devices: devices, hint: hint)
+        return DiscoveryResult(devices: devices, hint: hint, localNetworkDenied: denied)
     }
 
     /// `GET /info` (kurze Wartezeit). `nil`, wenn dort kein Hydro-Gerät antwortet.
@@ -69,7 +74,8 @@ nonisolated enum DeviceDiscovery {
     }
 
     /// Löst einen Bonjour-Dienst zu IPv4 und Port auf.
-    static func resolve(_ service: NWEndpoint, timeout: TimeInterval = 5) async -> DeviceEndpoint? {
+    static func resolve(_ service: NWEndpoint, timeout: TimeInterval = 5,
+                        onDenied: @escaping @Sendable () -> Void = {}) async -> DeviceEndpoint? {
         let parameters = NWParameters.tcp
         if let ip = parameters.defaultProtocolStack.internetProtocol as? NWProtocolIP.Options {
             ip.version = .v4
@@ -92,8 +98,13 @@ nonisolated enum DeviceDiscovery {
                     } else {
                         finish(nil)
                     }
-                case .failed: finish(nil)
-                default: break // `.waiting` kann die Rückfrage zum lokalen Netzwerk sein: bis zum Timeout warten
+                case .failed(let error):
+                    if LocalNetworkRules.isDenied(error: error) { onDenied() }
+                    finish(nil)
+                case .waiting(let error):
+                    // Kann auch die Rückfrage zum lokalen Netzwerk sein: bis zum Timeout warten, Sperre aber merken.
+                    if LocalNetworkRules.isDenied(error: error, pathReason: connection.currentPath?.unsatisfiedReason) { onDenied() }
+                default: break
                 }
             }
             connection.start(queue: .global(qos: .userInitiated))
@@ -115,9 +126,12 @@ private nonisolated final class BrowseBox: @unchecked Sendable {
     private let lock = NSLock()
     private var found: Set<NWBrowser.Result> = []
     private var isBlocked = false
+    private var isDenied = false
 
     func setResults(_ value: Set<NWBrowser.Result>) { lock.lock(); found = value; lock.unlock() }
     func setBlocked(_ value: Bool) { lock.lock(); isBlocked = value; lock.unlock() }
+    func setDenied(_ value: Bool) { lock.lock(); isDenied = value; lock.unlock() }
+    var denied: Bool { lock.lock(); defer { lock.unlock() }; return isDenied }
     var results: Set<NWBrowser.Result> { lock.lock(); defer { lock.unlock() }; return found }
     var blocked: Bool { lock.lock(); defer { lock.unlock() }; return isBlocked }
 }

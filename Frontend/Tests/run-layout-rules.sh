@@ -19,4 +19,7 @@ check "keine bedingte ScrollView/Form/List (Inhalt wechseln, Container bleibt)" 
 check ".id( nur in ContentView (Mac-Seitenwechsel) und WelcomeView (Seitenwechsel)" \
   "$(grep -rn '\.id(' "$VIEWS" --include=*.swift | grep -vE 'ContentView.swift|Welcome/WelcomeView.swift')"
 
+check "Seitenwechsel-Knöpfe der Startseite nur über StageNavigator (kein zweiter Einrast-Mechanismus)" \
+  "$(grep -rnE 'setContentOffset|scrollTo\(' "$VIEWS/Views/Home" --include=*.swift | grep -vE 'StageScroller.swift')"
+
 exit $fail

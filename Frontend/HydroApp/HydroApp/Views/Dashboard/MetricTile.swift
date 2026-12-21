@@ -53,7 +53,8 @@ extension Metric {
         case .waterTempC: "drop.fill"
         case .ecMsCm: "bolt.fill"
         case .ph: "testtube.2"
-        case .levelPct: "water.waves"
+        case .levelPct, .waterLevelPct: "water.waves"
+        case .airPressureHpa: "gauge.medium"
         }
     }
 }
@@ -106,7 +107,11 @@ struct MetricTile: View {
                     .tint(assessment.level.color)
             }
 
-            Label(assessment.detail ?? "in Ordnung", systemImage: assessment.level.symbol)
+            Label {
+                Text(assessment.detail ?? "in Ordnung")
+            } icon: {
+                Image(systemName: assessment.level.symbol).foregroundStyle(assessment.level.color)
+            }
                 .font(.caption)
                 .foregroundStyle(assessment.level == .normal ? Color.secondary : assessment.level.color)
                 .lineLimit(2)

@@ -32,6 +32,8 @@ Offen: echter Strom der beiden Pumpen (Anlauf und Dauer) → reicht 2-3 A? Erst 
 | 1-Wire | GPIO4 | DS18B20 wasserdicht | Pull-up 4,7 kΩ nach 3,3 V |
 | Füllstand Tank | GPIO34 | Schwimmerschalter (nur 0/100 %) | **GPIO34-39 sind beim ESP32 reine Eingänge ohne internen Pull-up/Pull-down: externer Widerstand 10 kΩ nötig** (neu ergänzt 2026-12-14) |
 | TDS (analog) | GPIO35 | Analoger TDS-Sensor | Nur ADC1-Pins (GPIO32-39), ADC2 ist bei aktivem WLAN nicht nutzbar |
+| pH (analog) | GPIO32 | Analoges pH-Modul (Pos. 20) | Vorschlag; ADC1; Spannungsteiler prüfen, falls das Modul 5 V ausgibt |
+| Ultraschall Wasserstand | GPIO13 (Trig) / GPIO14 (Echo) | JSN-SR04T (Pos. 21, optional) | Vorschlag; Echo-Pegel auf 3,3 V teilen |
 | Tauchpumpe | GPIO25 | MOSFET 1 (Gate) | Gate-Pulldown 10 kΩ |
 | Dosierpumpe | GPIO26 | MOSFET 2 (Gate) | Gate-Pulldown 10 kΩ |
 | microSD (SPI) | GPIO5 / 18 / 19 / 23 | microSD-Modul 3,3 V | **nur falls Entscheidung 3 = mit SD** |
@@ -66,7 +68,7 @@ Der App-Vertrag kennt `steps_per_ml` und `dosing_calibrate` mit `steps`. Wie ein
 |---|---|---|
 | EC (`ec_mS_cm`) | Analoger TDS-Sensor | Laut Händlerangaben bis ca. 1000 ppm (ca. 2 mS/cm), ca. ±10 %; Umrechnung TDS → EC und Temperaturkompensation in der Firmware; Kalibrierlösung (Stückliste Z1) nicht in Noahs Liste. Entscheidung 4 |
 | Wassertemperatur | DS18B20 | nötig für die EC-Kompensation |
-| Luft | BME280 oder AHT20 | Viele billige „BME280“ sind BMP280 ohne Feuchte; AHT20 ist die sichere Wahl |
+| Luft (Temperatur, Feuchte, **Luftdruck**) | BME280 (seit Entscheidung 18, 2026-12-21; AHT20 hat keinen Luftdruck) | Viele billige „BME280“ sind BMP280 ohne Feuchte: vor dem Einbau prüfen. Luftdruck braucht ein neues API-Feld (M1, nur mit Freigabe) |
 | Licht | BH1750 (optional) | ohne Sensor bleibt `lux` auf `not_installed` |
 | Füllstand Tank | Schwimmerschalter | nur „OK/Niedrig“; App-Standardanzeige ist noch „Prozent“ (Entscheidung 8) |
 | pH | **bestellt (Noah, 2026-12-14), Modell offen**, soll dauerhaft im Wasser bleiben | Entscheidung 5 „weglassen“ ist damit überholt (`RESTPLAN.md` Entscheidung 15). Bis zum Einbau bleibt `ph` = `null` (der Mock kann pH seit API v1.2 liefern; die Werte dort sind Platzhalter). **Ungeprüft:** Dauerbetrieb im Wasser, Kalibrierung (Pufferlösungen), Störung mit dem EC-Sensor, Pin/ADC. Wird für die automatische Düngung als Sperrbedingung gebraucht (`APP-AUSBAU.md` Phase 13) |

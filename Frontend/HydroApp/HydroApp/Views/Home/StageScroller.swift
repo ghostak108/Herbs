@@ -3,6 +3,9 @@ import SwiftUI
 /// Scroll-Position der Startseite für den Statusleisten-Schleier. Nur dieser liest sie; der gehostete Inhalt wird davon nicht neu gerechnet.
 @Observable final class StageOffset { var y: CGFloat = 0 }
 
+/// Brücke für die Knöpfe „Werte ansehen“ / „Zur Bühne“: der Scroll-Container hängt hier seine Sprung-Funktion ein (nur iOS; am Mac bleibt sie leer).
+final class StageNavigator { var go: ((_ toValues: Bool) -> Void)? }
+
 #if os(iOS)
 import UIKit
 
@@ -12,6 +15,7 @@ import UIKit
 struct StageScroller<Content: View>: UIViewControllerRepresentable {
     let pageHeight: CGFloat
     let offset: StageOffset
+    let navigator: StageNavigator
     @ViewBuilder var content: () -> Content
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -24,6 +28,7 @@ struct StageScroller<Content: View>: UIViewControllerRepresentable {
         vc.pageHeight = pageHeight
         vc.offset = offset
         vc.reduceMotion = reduceMotion
+        navigator.go = { [weak vc] toValues in vc?.go(toValues: toValues) }
     }
 }
 
@@ -33,6 +38,8 @@ final class StageScrollController<Content: View>: UIViewController, UIScrollView
     var pageHeight: CGFloat = 0
     var offset: StageOffset?
     var reduceMotion = false
+    /// Bis dahin läuft die Knopf-Animation; das Sicherheitsnetz wartet (sonst zieht das Loslassen des Fingers sie zur nächsten Seite zurück).
+    private var jumpingUntil = Date.distantPast
 
     init(rootView: Content) {
         hosting = UIHostingController(rootView: rootView)
@@ -84,6 +91,14 @@ final class StageScrollController<Content: View>: UIViewController, UIScrollView
         settleIfResting(after: 0.08)
     }
 
+    /// Knopf: direkt auf eine Ruhelage (kein Wisch, daher kein `willEndDragging`); Animation nur ohne „Bewegung reduzieren“.
+    func go(toValues: Bool) {
+        let y = PagingRules.restOffset(toValues: toValues, pageHeight: pageHeight)
+        if !reduceMotion { jumpingUntil = Date().addingTimeInterval(0.6) }
+        scrollView.setContentOffset(CGPoint(x: 0, y: y), animated: !reduceMotion)
+        if !reduceMotion { settleIfResting(after: 0.7) }   // Wurde die Animation unterbrochen, korrigiert das Netz danach
+    }
+
     // MARK: Einrasten
 
     func scrollViewWillEndDragging(_ sv: UIScrollView, withVelocity velocity: CGPoint, targetContentOffset: UnsafeMutablePointer<CGPoint>) {
@@ -92,6 +107,7 @@ final class StageScrollController<Content: View>: UIViewController, UIScrollView
         targetContentOffset.pointee.y = dest
     }
 
+    func scrollViewWillBeginDragging(_ sv: UIScrollView) { jumpingUntil = .distantPast }
     func scrollViewDidScroll(_ sv: UIScrollView) { offset?.y = sv.contentOffset.y }
     func scrollViewDidEndDecelerating(_ sv: UIScrollView) { settleIfResting(after: 0) }
     func scrollViewDidEndScrollingAnimation(_ sv: UIScrollView) { settleIfResting(after: 0) }
@@ -99,7 +115,7 @@ final class StageScrollController<Content: View>: UIViewController, UIScrollView
 
     private func settleIfResting(after delay: TimeInterval) {
         let work = { [weak self] in
-            guard let self, !scrollView.isTracking, !scrollView.isDragging, !scrollView.isDecelerating else { return }
+            guard let self, Date() >= jumpingUntil, !scrollView.isTracking, !scrollView.isDragging, !scrollView.isDecelerating else { return }
             guard let dest = PagingRules.restCorrection(offset: scrollView.contentOffset.y, pageHeight: pageHeight) else { return }
             scrollView.setContentOffset(CGPoint(x: 0, y: dest), animated: !reduceMotion)
         }

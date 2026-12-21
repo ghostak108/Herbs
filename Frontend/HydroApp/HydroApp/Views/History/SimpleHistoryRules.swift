@@ -1,14 +1,20 @@
 import Foundation
 
-// Regeln für den einfachen Verlauf (Standardmodus): zwei Kurven (mit pH-Sensor drei), grüner Wohlfühlbereich aus den Grenzwerten,
+// Regeln für den einfachen Verlauf (Standardmodus): zwei feste Kurven, weitere je nach Sensor (pH, Luft, Licht), grüner Wohlfühlbereich aus den Grenzwerten,
 // ein Satz zur letzten Messung. Reine Logik ohne UI; Datenaufbereitung bleibt bei `HistoryModel`/`HistorySeries`.
 
 nonisolated enum SimpleHistoryRules {
     /// Die zwei Kurven der einfachen Ansicht (alle anderen Messgrößen gibt es im Entwicklermodus).
     static let metrics: [Metric] = [.ecMsCm, .waterTempC]
 
-    /// Mit pH-Sensor kommt als dritte Kurve der Säuregrad dazu (sonst nur die zwei festen).
-    static func metrics(phInstalled: Bool) -> [Metric] { phInstalled ? metrics + [.ph] : metrics }
+    /// Dazu kommen je nach gemeldeten Sensoren (`sensor_status`): pH (nur mit Sensor), Lufttemperatur und Luftfeuchte (Klimasensor), Licht.
+    /// Fehlt der Status oder ist der Sensor „nicht verbaut“, gibt es die Kurve nicht (gleiche Auswahl wie die Karten im Startbild, `HomeRules.opensHistory`).
+    static func metrics(sensors: MetricMap<SensorStatus>?) -> [Metric] {
+        var result = metrics
+        if PhRules.isInstalled(sensors?[.ph]) { result.append(.ph) }
+        for metric in [Metric.airTempC, .airHumidityPct, .lux] where ClimateRules.isShown(sensors?[metric]) { result.append(metric) }
+        return result
+    }
 
     /// Bereich für das grüne Band: beim pH gilt `ph_guard` (wie bei der Düngesperre), sonst der Grenzwert der Einstellungen.
     static func threshold(for metric: Metric, thresholds: MetricMap<Threshold>?, phGuard: PhGuard?) -> Threshold? {
@@ -58,6 +64,12 @@ nonisolated enum SimpleHistoryRules {
         case (.ecMsCm, .above): "Zuletzt zu viel Dünger im Wasser."
         case (.waterTempC, .below): "Zuletzt zu kalt."
         case (.waterTempC, .above): "Zuletzt zu warm."
+        case (.airTempC, .below): "Zuletzt zu kalt."
+        case (.airTempC, .above): "Zuletzt zu warm."
+        case (.airHumidityPct, .below): "Zuletzt zu trocken."
+        case (.airHumidityPct, .above): "Zuletzt zu feucht."
+        case (.lux, .below): "Zuletzt zu dunkel."
+        case (.lux, .above): "Zuletzt sehr hell."
         case (.ph, .below): "Zuletzt zu sauer."
         case (.ph, .above): "Zuletzt zu basisch."
         case (_, .below): "Zuletzt unter dem grünen Bereich."
@@ -78,6 +90,8 @@ nonisolated enum SimpleHistoryRules {
         let words: (low: String, high: String) = switch metric {
         case .waterTempC, .airTempC: ("zu kalt", "zu warm")
         case .ph: ("zu sauer", "zu basisch")
+        case .airHumidityPct: ("zu trocken", "zu feucht")
+        case .lux: ("zu dunkel", "zu hell")
         default: ("zu wenig", "zu viel")
         }
         switch (comfort?.lo != nil, comfort?.hi != nil) {

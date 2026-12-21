@@ -95,7 +95,7 @@ final class SettingsModel {
         base = saved
         draft = saved
         deviceChangedMeanwhile = false
-        feedback = ControlFeedback(kind: .success, text: "Einstellungen gesichert (Revision \(saved.settingsRev)).")
+        feedback = ControlFeedback(kind: .success, text: "Einstellungen gesichert.")
     }
 
     private func handle(_ error: DeviceError, pending: [SettingsChange]) async {
@@ -116,7 +116,7 @@ final class SettingsModel {
             base = device
             self.draft = device
             deviceChangedMeanwhile = false
-            feedback = ControlFeedback(kind: .success, text: "Die Änderungen waren bereits am Gerät (Revision \(device.settingsRev)).")
+            feedback = ControlFeedback(kind: .success, text: "Die Änderungen waren schon am Gerät.")
             return
         }
         conflict = SettingsConflict(device: device, changes: pending)

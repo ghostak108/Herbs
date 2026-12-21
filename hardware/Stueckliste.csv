@@ -8,7 +8,7 @@
 7;Sensorik;EC / Düngerkonzentration;Analoger TDS-Sensor mit Sonde (3,3 V);1;Messbereich meist nur ca. 0-1000 ppm (ca. 2 mS/cm), Genauigkeit ca. ±10 % – Sonde nur kurz/gepulst messen (Korrosion), nie während die Pumpen laufen;6,00-10,00;;offen
 8;Sensorik;Wassertemperatur;DS18B20 wasserdicht, Edelstahlhülse mit Kabel;1;Kabellänge zum Tank – nötig für TDS-Temperaturkompensation;2,00-3,50;;offen
 9;Sensorik;Pull-up für 1-Wire;4,7 kΩ Widerstand;1;(im Preis des DS18B20-Postens);;;offen
-10;Sensorik;Luft: Temperatur + Feuchte;BME280 oder AHT20 (I²C);1;Echter BME280 (viele Billigmodule sind BMP280 ohne Feuchte) – AHT20 ist die sichere Wahl;2,50-5,50;;offen
+10;Sensorik;Luft: Temperatur + Feuchte + Luftdruck;BME280 (I²C 0x76/0x77), Entscheidung 18 (Noah 2026-12-21);1;Echter BME280 prüfen (viele Billigmodule sind BMP280 ohne Feuchte) – Einbauort weg von Abwärme (ESP32, Pumpen) – Luftdruck braucht ein neues API-Feld (M1, nur mit Freigabe);2,50-5,50;;offen
 11;Sensorik;Füllstand Tank (Trockenlaufschutz);Schwimmerschalter;1;Liefert nur 0/100 %: App-Anzeige „OK/Niedrig“ (API.md Abschnitt 11), Eingang GPIO34 – GPIO34 hat laut ESP32-Datenblatt keinen internen Pull-up: externer Widerstand 10 kΩ nötig (Pos. 16);2,00-4,50;;offen
 12;Sensorik;Helligkeit;BH1750 Breakout (I²C 0x23), optional (sonst Fotowiderstand ca. 0,50);1;3,3 V – ohne Sensor bleibt `lux` auf `not_installed`;1,50-3,00;;optional
 13;Hydraulik;Schlauch Steigleitung;2 m PVC-Schlauch (Baumarkt), z. B. 6x1 mm;1 Satz;Innen-/Außendurchmesser zum Pumpenstutzen – klarer Schlauch lässt Algen wachsen: lichtdicht (schwarz) oder abdecken;2,00-3,50;;offen
@@ -18,6 +18,9 @@
 17;Zeit/Daten;Echtzeituhr;DS3231 Modul (I²C 0x68), optional;1;Nur nötig ohne WLAN – Uhrzeit kommt normalerweise per NTP (Failsafe-Verhalten siehe API.md);0,00-3,00;;optional
 18;Gehäuse;Gehäuse Elektronik;3D-Druck (Onshape, `FeatureScript/ESP32_Gehaeuse.fs`);1;Innenraum aktuell nur für das ESP32-Board (ca. 70 x 31 mm): zu klein für Lochraster + 2 MOSFET-Module + TDS-Platine – Innenraum/Länge vergrößern;;;offen
 19;Gehäuse;Pumpenhalterung;3D-Druck (Onshape, `FeatureScript/Pumpenhalterung.fs`);1;Echte Maße der gekauften 5-V-Pumpe eintragen (Standard 50 x 35 x 40 mm);;;offen
+20;Sensorik;pH (dauerhaft im Wasser);Analoges pH-Modul mit Glas-Sonde (BNC), gängige Budget-Variante – Modell noch nicht gewählt;1;Noch nichts bestellt (Noah 2026-12-21). Ausgang vieler Module bis 5 V: für den ESP32 (3,3 V) Spannungsteiler oder Modul mit 3,3-V-Ausgang prüfen – nur ADC1-Pin – Kalibrierlösungen pH 4,01/6,86 nötig – Sonde nicht trocken lagern – Störung mit TDS-Sonde: nicht gleichzeitig messen (ungeprüft);;;offen
+21;Sensorik;Wasserstand stufenlos;Wasserdichter Ultraschallsensor (z. B. JSN-SR04T) über dem Tank;1;Optional, ergänzt den Schwimmer (Pos. 11, Trockenlaufschutz bleibt): liefert Prozent statt nur OK/Niedrig. Mindestabstand und Dampf/Kondenswasser prüfen – 5-V-Echo-Pegel auf 3,3 V teilen – braucht ein API-Feld (M1);;;optional
+22;Steuerung;ESP32 mit WLAN und Bluetooth;ESP32-WROOM-32 DevKit (wie Pos. 1);;Entscheidung 10: WLAN-Daten beim Prototyp aus nicht versionierter Datei – BLE-Provisioning erst für das Produkt (NimBLE, Firmware-Phase);;;siehe Pos. 1
 ;;;;;;;;
 SUMME;;;;;;ca. 40-80 (Summe der Spannen Pos. 1-19: 38,00-82,00, realistisch ca. 55-60, plus Versand bei mehreren Shops);;Angaben aus Noahs Ultra-Budget-Liste vom 2026-12-14, Summe nachgerechnet 2026-12-14 (Claude)
 ;;;;;;;;

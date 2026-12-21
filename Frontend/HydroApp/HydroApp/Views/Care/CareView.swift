@@ -13,7 +13,6 @@ struct CareView: View {
 private struct CareContent: View {
     @Environment(AppState.self) private var app
     @State private var model: ControlModel
-    @State private var confirmOff = false
     @State private var showRhythms = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -41,12 +40,6 @@ private struct CareContent: View {
         .background(HerbsColors.paper)
         .navigationTitle(AppSection.care.title)
         .feedbackOverlay(model.feedback, dismiss: { model.dismissFeedback() }) { CareFeedbackCard(feedback: $0) { model.dismissFeedback() } }
-        .confirmationDialog("Pumpe ausschalten?", isPresented: $confirmOff, titleVisibility: .visible) {
-            Button("Pumpe ausschalten", role: .destructive) { Task { await model.setCirculation(.off, plainLanguage: true) } }
-            Button("Abbrechen", role: .cancel) {}
-        } message: {
-            Text("Dann wird das Wasser nicht mehr umgewälzt, bis du die Pumpe wieder einschaltest oder „Zurück zum Zeitplan“ wählst.")
-        }
         .sheet(isPresented: $showRhythms) {
             RhythmSheet(current: (app.settings?.schedules.circulation).flatMap(ScheduleTemplate.matching), busy: model.isSending) { template in
                 Task { await model.applyTemplate(template) }
@@ -72,18 +65,17 @@ private struct CareContent: View {
                             .font(.hydroLabel).foregroundStyle(HydroColors.water)
                     }
                 }
-                // Ein Hauptknopf; Ausschalten und Dauerbetrieb liegen im Menü „Mehr“ (kein dauerhaft rotes Element).
-                let actions = CareRules.waterActions(for: circulation.mode)
-                BigButton(title(actions.primary, circulation), systemImage: actions.primary == .auto ? "clock.fill" : "play.fill", style: .water) {
+                // E3: Der Hauptknopf zeigt den Zustand (Pause / Weiter), ohne Bestätigung: jederzeit umkehrbar, die Pille zeigt die Pause.
+                let actions = CareRules.waterActions(for: circulation.mode, running: circulation.on)
+                BigButton(title(actions.primary, circulation), systemImage: primarySymbol(actions.primary, circulation), style: .water) {
                     Task { await model.setCirculation(actions.primary, plainLanguage: true) }
                 }
                 .disabled(model.isSending)
-                Menu {
+                .hapticOnChange(circulation.mode)
+                if !actions.more.isEmpty { Menu {
                     ForEach(actions.more, id: \.self) { mode in
-                        if mode == .off {
-                            Button(title(mode, circulation), systemImage: "stop.fill", role: .destructive) { confirmOff = true }
-                        } else {
-                            Button(title(mode, circulation), systemImage: "play.fill") { Task { await model.setCirculation(mode, plainLanguage: true) } }
+                        Button(title(mode, circulation), systemImage: mode == .auto ? "clock.fill" : mode == .off ? "pause.fill" : "play.fill") {
+                            Task { await model.setCirculation(mode, plainLanguage: true) }
                         }
                     }
                 } label: {
@@ -93,16 +85,20 @@ private struct CareContent: View {
                         .contentShape(Rectangle())
                 }
                 .disabled(model.isSending)
-                .accessibilityLabel("Weitere Pumpen-Optionen")
+                .accessibilityLabel("Weitere Pumpen-Optionen") }
             }
         }
     }
 
-    /// Im Zeitplanbetrieb heißt „einschalten“: dauerhaft (läuft sie gerade, ist es sonst unklar, was der Knopf ändert).
+    private func primarySymbol(_ mode: CirculationSetMode, _ circulation: Circulation) -> String {
+        mode == .off ? "pause.fill" : (mode == .on || circulation.mode == .off) ? "play.fill" : "clock.fill"
+    }
+
+    /// Hauptknopf: „Pause“ (läuft) bzw. „Weiter“ (pausiert); im Sicherheitsmodus bleibt es „Zurück zum Zeitplan“.
     private func title(_ mode: CirculationSetMode, _ circulation: Circulation) -> String {
         switch mode {
-        case .auto: "Zurück zum Zeitplan"
-        case .off: "Pumpe ausschalten"
+        case .auto: circulation.mode == .off ? "Weiter" : "Zurück zum Zeitplan"
+        case .off: "Pause"
         case .on: circulation.mode == .auto && !circulation.on ? "Jetzt einschalten" : "Dauerhaft einschalten"
         }
     }
@@ -120,7 +116,7 @@ private struct CareContent: View {
                         HStack(spacing: 8) {
                             // Bei den größten Schriftgrößen bekommt der Titel die Breite (sonst bricht er neben Symbol und Schalter in Silben).
                             if !typeSize.isAccessibilitySize { Image(systemName: "leaf.fill").foregroundStyle(HydroColors.green).accessibilityHidden(true) }
-                            Text("Automatisch düngen").font(.herbsCardTitle).foregroundStyle(HydroColors.ink)
+                            Text("Automatisch düngen").herbsCardTitleStyle().foregroundStyle(HydroColors.ink)
                         }
                     }
                     .disabled(model.isSending)
@@ -209,14 +205,13 @@ private struct CareContent: View {
     }
 }
 
-/// Auswahl-Blatt für den Rhythmus: Beschreibungen stehen hier, die Pflege-Seite bleibt ruhig. Gewählt wird erst nach einer Bestätigung.
+/// Auswahl-Blatt für den Rhythmus: Beschreibungen stehen hier, die Pflege-Seite bleibt ruhig. Ein Tipp wählt den Rhythmus; er ersetzt deinen bisherigen Zeitplan.
 private struct RhythmSheet: View {
     let current: ScheduleTemplate?
     let busy: Bool
     let apply: (ScheduleTemplate) -> Void
 
     @Environment(\.dismiss) private var dismiss
-    @State private var picked: ScheduleTemplate?
 
     var body: some View {
         NavigationStack {
@@ -224,7 +219,7 @@ private struct RhythmSheet: View {
                 VStack(alignment: .leading, spacing: 12) {
                     group("Mit Pausen", note: "So läuft die Pumpe in Abständen, wie bei vielen Pflanztürmen üblich.", ScheduleTemplate.withBreaks)
                     group("Ohne Pause", note: nil, ScheduleTemplate.withoutBreaks)
-                    Text("Die Zeiten sind Startwerte zum Ausprobieren. Beobachte deine Pflanzen und wähle, was ihnen guttut.")
+                    Text("Die Zeiten sind Startwerte zum Ausprobieren. Beobachte deine Pflanzen und wähle, was ihnen guttut. Ein Tipp ersetzt deinen bisherigen Zeitplan.")
                         .font(.hydroCaption).foregroundStyle(HydroColors.inkSecondary)
                 }
                 .padding()
@@ -237,20 +232,13 @@ private struct RhythmSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { dismiss() } } }
-            .confirmationDialog("Zeitplan „\(picked?.title ?? "")“ verwenden?", isPresented: Binding(get: { picked != nil }, set: { if !$0 { picked = nil } }),
-                                titleVisibility: .visible, presenting: picked) { template in
-                Button("Zeitplan „\(template.title)“ verwenden") { apply(template); dismiss() }
-                Button("Abbrechen", role: .cancel) {}
-            } message: { template in
-                Text("\(template.detail) Der bisherige Zeitplan der Pumpe wird ersetzt.")
-            }
         }
         .presentationDetents([.medium, .large])
     }
 
     private func group(_ title: String, note: String?, _ templates: [ScheduleTemplate]) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(title).font(.herbsCardTitle).foregroundStyle(HydroColors.ink).accessibilityAddTraits(.isHeader)
+            Text(title).herbsCardTitleStyle().foregroundStyle(HydroColors.ink).accessibilityAddTraits(.isHeader)
             if let note { Text(note).font(.hydroCaption).foregroundStyle(HydroColors.inkSecondary) }
             ForEach(templates) { row($0) }
         }
@@ -258,7 +246,7 @@ private struct RhythmSheet: View {
 
     private func row(_ template: ScheduleTemplate) -> some View {
         let selected = current == template
-        return Button { picked = template } label: {
+        return Button { apply(template); dismiss() } label: {
             HStack(alignment: .top, spacing: 12) {
                 Image(systemName: template.symbol).foregroundStyle(HydroColors.green).frame(width: 28).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 4) {

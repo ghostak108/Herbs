@@ -48,6 +48,40 @@ nonisolated enum AutoDosingBlockReason: String, FallbackStringEnum {
     static var fallback: AutoDosingBlockReason { .unknown }
 }
 
+/// Zustand der Klimaautomatik (additiv seit API v1.4). Regelzahlen gibt es im Vertrag nicht.
+nonisolated enum ClimatePhase: String, FallbackStringEnum {
+    case off, idle, adjusting, blocked, unknown
+    static var fallback: ClimatePhase { .unknown }
+}
+
+/// Schlüsselwort, kein Freitext. Unbekannte Gründe (neuere Firmware) werden zu `.unknown` und generisch gezeigt.
+nonisolated enum ClimateReason: String, FallbackStringEnum {
+    case sensorMissing = "sensor_missing"
+    case disabled
+    case tooWarm = "too_warm"
+    case tooCold = "too_cold"
+    case tooHumid = "too_humid"
+    case tooDry = "too_dry"
+    case dryRunProtection = "dry_run_protection"
+    case failsafe
+    case unknown
+    static var fallback: ClimateReason { .unknown }
+}
+
+nonisolated enum ClimateEffect: String, FallbackStringEnum {
+    case pumpCycleShortened = "pump_cycle_shortened"
+    case pumpCycleExtended = "pump_cycle_extended"
+    case none
+    case unknown
+    static var fallback: ClimateEffect { .unknown }
+}
+
+nonisolated struct ClimateState: Codable, Sendable, Equatable {
+    var state: ClimatePhase
+    var reason: ClimateReason?
+    var effect: ClimateEffect?
+}
+
 nonisolated struct AutoDosingState: Codable, Sendable, Equatable {
     var state: AutoDosingPhase
     /// Nur bei `blocked` gesetzt.
@@ -79,6 +113,9 @@ nonisolated struct Measurements: Codable, Sendable, Equatable {
     var ecMsCm: Double?
     var ph: Double?
     var levelPct: Double?
+    /// Additiv seit API v1.4; fehlt bei älteren Geräten (= `nil`).
+    var airPressureHpa: Double?
+    var waterLevelPct: Double?
 
     enum CodingKeys: String, CodingKey {
         case airTempC = "air_temp_C"
@@ -88,6 +125,8 @@ nonisolated struct Measurements: Codable, Sendable, Equatable {
         case ecMsCm = "ec_mS_cm"
         case ph
         case levelPct = "level_pct"
+        case airPressureHpa = "air_pressure_hpa"
+        case waterLevelPct = "water_level_pct"
     }
 
     subscript(metric: Metric) -> Double? {
@@ -99,6 +138,8 @@ nonisolated struct Measurements: Codable, Sendable, Equatable {
         case .ecMsCm: ecMsCm
         case .ph: ph
         case .levelPct: levelPct
+        case .airPressureHpa: airPressureHpa
+        case .waterLevelPct: waterLevelPct
         }
     }
 }
@@ -180,6 +221,8 @@ nonisolated struct DeviceState: Codable, Sendable, Equatable {
     var actuators: Actuators
     /// Optional (additiv seit API v1.2); fehlt bei älteren Geräten.
     var autoDosing: AutoDosingState?
+    /// Optional (additiv seit API v1.4); fehlt bei älteren Geräten (= aus, Grund „kein Klimasensor“).
+    var climate: ClimateState?
     var alarms: [Alarm]
     var device: DeviceHealth
 
@@ -192,6 +235,7 @@ nonisolated struct DeviceState: Codable, Sendable, Equatable {
         case sensorStatus = "sensor_status"
         case actuators, alarms, device
         case autoDosing = "auto_dosing"
+        case climate
     }
 }
 

@@ -6,7 +6,7 @@ import SwiftUI
 /// (Dekor 220 × 300, Pflanze 230 × 240); Positionen sind fest, damit das Standbild stabil bleibt.
 /// Rein dekorativ (für VoiceOver verborgen): Die Aussage steht als Text im Kärtchen darunter.
 /// Bewegung (H11c2): Eine `TimelineView` (≤ 30 fps) reicht die Zeit `t` an die Zeichenfunktionen; Blätter wiegen, die Pflanze atmet,
-/// Funkelkreuze funkeln, Wellen driften, bei Hinweis/Handeln fällt ein Tropfen. `t == nil` = Standbild („Bewegung reduzieren“).
+/// ruhige Lichtpunkte schimmern, alle 5-10 s zieht eine sanfte Böe durch die Pflanze, Wellen driften, bei Hinweis/Handeln fällt ein Tropfen. `t == nil` = Standbild („Bewegung reduzieren“).
 /// Sie pausiert, sobald die Bühne aus dem Bild gescrollt ist oder die App nicht aktiv ist; Stimmungswechsel blenden alles über.
 struct PlantHero: View {
     let mood: HomeLevel
@@ -20,15 +20,29 @@ struct PlantHero: View {
     /// Beim Stimmungswechsel liegt die alte Bühne unter der neuen, die über `blend` einblendet.
     @State private var previous: HomeLevel?
     @State private var blend: Double = 1
+    /// Letzter Tipp (E2): Zeitpunkt und Stärke. Mehrfaches Tippen addiert nur bis `Kick.cap`, dann schwingt nichts weiter auf.
+    @State private var tapAt: TimeInterval = 0
+    @State private var tapStrength: CGFloat = 0
+    @State private var tapCount = 0
 
     var body: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion || !visible || scene != .active)) { tl in
-            let t: CGFloat? = reduceMotion ? nil : CGFloat(tl.date.timeIntervalSinceReferenceDate)
+            let now = tl.date.timeIntervalSinceReferenceDate
+            let t: CGFloat? = reduceMotion ? nil : CGFloat(now)
+            let kick = reduceMotion ? Kick.none : Kick(strength: tapStrength, age: CGFloat(now - tapAt))
             ZStack {
-                if let previous { stage(previous, t) }
-                stage(mood, t).opacity(previous == nil ? 1 : blend)
+                if let previous { stage(previous, t, kick) }
+                stage(mood, t, kick).opacity(previous == nil ? 1 : blend)
             }
         }
+        .contentShape(Rectangle())
+        .onTapGesture {      // nur Tippen, kein Ziehen: Wischen und Scrollen der Startseite bleiben unberührt
+            let now = Date.timeIntervalSinceReferenceDate
+            tapStrength = min(Kick.cap, Kick(strength: tapStrength, age: CGFloat(now - tapAt)).env + 1)
+            tapAt = now
+            tapCount += 1
+        }
+        .sensoryFeedback(.impact(weight: .light), trigger: tapCount)
         .modifier(VisibilityTracker(visible: $visible))
         .onChange(of: mood) { old, _ in
             guard !reduceMotion else { previous = nil; return }
@@ -38,15 +52,38 @@ struct PlantHero: View {
         .accessibilityHidden(true)
     }
 
-    private func stage(_ m: HomeLevel, _ t: CGFloat?) -> some View {
+    private func stage(_ m: HomeLevel, _ t: CGFloat?, _ kick: Kick) -> some View {
         let look = Look(m, dark: scheme == .dark)
         return LinearGradient(colors: look.sky, startPoint: .top, endPoint: .bottom)
             .overlay {
                 Canvas { ctx, size in
                     Self.drawDecor(ctx, size, look, t)
-                    Self.drawPlant(ctx, size, look, reserve: bottomReserve, t)
+                    Self.drawPlant(ctx, size, look, reserve: bottomReserve, t, kick)
                 }
             }
+    }
+
+    /// Sanfte Böe 0…1 (E1): je 8-s-Fenster eine Böe von 3 s Dauer mit gesetztem, aber unregelmäßigem Start
+    /// (Abstand 5,5-10,5 s). Rein aus `t` berechnet, kein zweiter Zeitgeber; ohne Zeit (Standbild) 0.
+    private static func gust(_ t: CGFloat?) -> CGFloat {
+        guard let t else { return 0 }
+        let n = (t / 8).rounded(.down)
+        let jitter = (sin(n * 12.9898) * 43758.5453).truncatingRemainder(dividingBy: 1)
+        let u = (t - n * 8 - abs(jitter) * 2.5) / 3
+        guard u > 0, u < 1 else { return 0 }
+        let e = sin(.pi * u)
+        return e * e
+    }
+
+    /// Gedämpfter Schwung nach einem Tipp (E2): Hüllkurve 1 → 0 in etwa 1,5 s, Schwingung mit Periode 0,6 s und Phase je Blatt.
+    /// Rein aus „Zeit seit Tipp“ berechnet. `Kick.none` (Standbild bei „Bewegung reduzieren“) ergibt überall 0.
+    private struct Kick {
+        static let cap: CGFloat = 1.6
+        static let none = Kick(strength: 0, age: 0)
+        let strength: CGFloat
+        let age: CGFloat
+        var env: CGFloat { age < 0 || age > 1.5 ? 0 : strength * pow(1 - age / 1.5, 2) }
+        func osc(_ phase: CGFloat) -> CGFloat { env == 0 ? 0 : env * sin(2 * .pi * age / 0.6 - phase) }
     }
 
     /// Sinus mit Periode (s) und Phase; ohne Zeit (Standbild) 0.
@@ -120,14 +157,17 @@ struct PlantHero: View {
             c.fill(Path(ellipseIn: CGRect(x: d[0] - r, y: d[1] - r, width: 2 * r, height: 2 * r)), with: .color(look.ink.opacity(0.3)))
         }
 
-        // Symbole: Funkelkreuz (gut) oder Tropfen (Hinweis, handeln); bei „unbekannt“ keine.
+        // Symbole: wenige ruhige Lichtpunkte (gut, keine Kreuze) oder Tropfen (Hinweis, handeln); bei „unbekannt“ keine.
         for (i, s) in ([[52, 82, 1], [170, 46, 0.8], [30, 130, 0.7], [188, 164, 1], [116, 70, 0.6], [96, 20, 0.7]] as [[CGFloat]]).enumerated() {
             let (x, y, k) = (s[0], s[1], s[2])
             var p = Path()
             switch look.deco {
             case .spark:
-                p.move(to: CGPoint(x: x, y: y - 6 * k)); p.addLine(to: CGPoint(x: x, y: y + 6 * k))
-                p.move(to: CGPoint(x: x - 6 * k, y: y)); p.addLine(to: CGPoint(x: x + 6 * k, y: y))
+                guard i % 2 == 0 else { continue }      // nur drei Lichtpunkte (Index 0, 2, 4)
+                let r = 2.4 * k
+                let glow = t == nil ? 1 : 0.7 + 0.3 * wave(t, 7 + CGFloat(i) * 1.3, CGFloat(i) * 1.9)   // langsam, ruhig
+                c.fill(Path(ellipseIn: CGRect(x: x - r, y: y - r, width: 2 * r, height: 2 * r)), with: .color(look.ink.opacity(0.28 * glow)))
+                continue
             case .drop:
                 p.move(to: CGPoint(x: x, y: y - 6 * k))
                 p.addQuadCurve(to: CGPoint(x: x, y: y + 5 * k), control: CGPoint(x: x + 5 * k, y: y + k))
@@ -142,7 +182,7 @@ struct PlantHero: View {
 
     // MARK: Pflanze und Topf
 
-    private static func drawPlant(_ ctx: GraphicsContext, _ size: CGSize, _ look: Look, reserve: CGFloat, _ t: CGFloat?) {
+    private static func drawPlant(_ ctx: GraphicsContext, _ size: CGSize, _ look: Look, reserve: CGFloat, _ t: CGFloat?, _ kick: Kick) {
         // Raum der Skizze: x −115…115, y −215…25 (Ursprung = Topfmitte); Unterkante sitzt über dem Kärtchen, Skala „meet“.
         let s = max(0.1, min(size.width * 0.92 / 230, (size.height * 0.9 - reserve) / 240))
         var c = ctx
@@ -153,12 +193,16 @@ struct PlantHero: View {
         // Atmen: Stängel und Blätter wachsen/schrumpfen um ±1,5 % um den Stängelfuß, der Topf bleibt ruhig.
         var b = c
         let breath = 1 + 0.015 * wave(t, 6.5)
+        // Böe: schiebt alles leicht nach rechts, verstärkt Ausschlag (Stängel ×2,2, Blätter ×2,5) und lässt kurz zittern.
+        let g = gust(t)
+        let ripple = wave(t, 1.1, 0.6)
         b.translateBy(x: 0, y: -48); b.scaleBy(x: breath, y: breath); b.translateBy(x: 0, y: 48)
         let ends: [(CGFloat, CGFloat)] = [(-64, -110), (64, -106), (-36, -150), (38, -146), (0, -168)]
         for (si, (ex, ey)) in ends.enumerated() {
-            let sw = wave(t, 5.4 + CGFloat(si) * 0.7, CGFloat(si) * 1.3)      // je Stängel eigene Phase
-            let p0 = CGPoint(x: ex * 0.12, y: -48), p1 = CGPoint(x: ex * 0.45 + 0.9 * sw, y: -100)
-            let p2 = CGPoint(x: ex + 2.4 * sw, y: ey + drop * (abs(ex) / 60 + 0.3))
+            let sw = (0.75 * wave(t, 5.4 + CGFloat(si) * 0.7, CGFloat(si) * 1.3) + 0.45 * wave(t, 3.1 + CGFloat(si) * 0.45, CGFloat(si) * 2.3))
+                * (1 + 1.2 * g) + 1.5 * kick.osc(CGFloat(si) * 0.8)      // je Stängel eigene Phase, zwei ungleiche Takte; Tipp (E2) addiert
+            let p0 = CGPoint(x: ex * 0.12, y: -48), p1 = CGPoint(x: ex * 0.45 + 0.9 * sw + 2.5 * g, y: -100)
+            let p2 = CGPoint(x: ex + 2.4 * sw + 6 * g + 0.8 * g * ripple, y: ey + drop * (abs(ex) / 60 + 0.3))
             func q(_ t: CGFloat) -> CGPoint {
                 let a = (1 - t) * (1 - t), b = 2 * (1 - t) * t, d = t * t
                 return CGPoint(x: a * p0.x + b * p1.x + d * p2.x, y: a * p0.y + b * p1.y + d * p2.y)
@@ -169,11 +213,13 @@ struct PlantHero: View {
             for (i, s) in [0.3, 0.5, 0.7, 0.88].enumerated() {
                 let side: CGFloat = i % 2 == 1 ? 1 : -1
                 // Spitzen wiegen mehr als der Fuß: Ausschlag 0,9° (unten) bis 3° (oben), eigene Phase je Blatt.
-                let flutter = (0.9 + 1.1 * CGFloat(i)) * wave(t, 4.6 + CGFloat(si) * 0.5 + CGFloat(i) * 0.3, CGFloat(si) * 1.3 + CGFloat(i) * 0.8)
-                let rot = side * (62 - CGFloat(i) * 9 + drop * 0.8) + lean * 6 + flutter
+                let amp = (1.2 + 1.5 * CGFloat(i)) * (1 + 1.5 * g)
+                let flutter = amp * (0.7 * wave(t, 4.6 + CGFloat(si) * 0.5 + CGFloat(i) * 0.3, CGFloat(si) * 1.3 + CGFloat(i) * 0.8)
+                                     + 0.3 * wave(t, 2.3 + CGFloat(si) * 0.37 + CGFloat(i) * 0.21, CGFloat(si) * 0.7 + CGFloat(i) * 1.9))
+                let rot = side * (62 - CGFloat(i) * 9 + drop * 0.8) + lean * 6 + flutter + g * (4 + 3 * ripple) + (2 + 1.5 * CGFloat(i)) * kick.osc(CGFloat(si) * 0.8 + CGFloat(i) * 0.5 + 0.4)
                 drawLeaf(b, at: q(s), rot: rot, scale: 1.12 - CGFloat(i) * 0.1 - (si > 1 ? 0.06 : 0), look.leaves[(i + si) % 3], look.line)
             }
-            drawLeaf(b, at: p2, rot: lean * (16 + drop * 0.9) + 3.6 * wave(t, 4.1 + CGFloat(si) * 0.5, CGFloat(si) * 2.1), scale: 0.95, look.leaves[si % 3], look.line)
+            drawLeaf(b, at: p2, rot: lean * (16 + drop * 0.9) + (4.6 + 6 * g) * wave(t, 4.1 + CGFloat(si) * 0.5, CGFloat(si) * 2.1) + g * (5 + 3 * ripple) + 7 * kick.osc(CGFloat(si) * 0.8 + 1.2), scale: 0.95, look.leaves[si % 3], look.line)
         }
         // Alle 7 s löst sich (bei Hinweis/Handeln) ein Tropfen von einer Blattspitze rechts und fällt neben dem Topf zu Boden.
         if look.deco == .drop, let t {

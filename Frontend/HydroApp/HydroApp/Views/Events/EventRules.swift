@@ -57,8 +57,7 @@ nonisolated enum EventRules {
                          detail: parts.isEmpty ? nil : parts.joined(separator: " · "),
                          symbol: "arrow.triangle.2.circlepath", tone: .normal)
         case "settings_changed":
-            let rev = d["settings_rev"]?.int
-            return .init(title: "Einstellungen geändert", detail: rev.map { "Revision \($0)" }, symbol: "gearshape.fill", tone: .normal)
+            return .init(title: "Einstellungen geändert", detail: nil, symbol: "gearshape.fill", tone: .normal)
         case "failsafe_entered":
             return .init(title: "Sicherheitsmodus aktiv", detail: "Das Gerät hat die Pumpen in einen sicheren Zustand gesetzt.",
                          symbol: "shield.lefthalf.filled.trianglebadge.exclamationmark", tone: .critical)

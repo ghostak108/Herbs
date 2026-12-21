@@ -1,6 +1,6 @@
 # Roadmap
 
-Stand: 19. Dezember 2026. Dieses Dokument wird bei jedem größeren Schritt aktualisiert.
+Stand: 21. Dezember 2026. Dieses Dokument wird bei jedem größeren Schritt aktualisiert.
 
 Legende: ✅ fertig · 🔄 läuft · ⬜ offen
 
@@ -14,8 +14,8 @@ Legende: ✅ fertig · 🔄 läuft · ⬜ offen
 | Phase 8 | Politur, Gerätetest auf dem iPhone, Ereignisse | ✅ |
 | Phase 9–13 | Modus-Schalter, Startbild, einfache Steuerung, Pumpenzyklen, automatische Düngung | ✅ |
 | Phase H | Marke **Herbs**, Willkommensseiten, neues Design, Start-Bühne | ✅ |
-| Plan Q | Qualitätsrunde: sichtbare Mängel, Pflege entschlacken, Start-Bühne rastet sauber ein | 🔄 (Q1 bis Q4, Einrasten neu und Meldungen-Logik fertig; als Nächstes die Meldungen-Oberfläche) |
-| Phase 14–17 | Weitere Funktionen, Klima- und Lichtsensoren, Datenexport | ⬜ |
+| Plan Q und Endspurt | Qualitätsrunde, geführte Einrichtung, Pumpe mit Pause-Knopf, Karten „Luft“ und „Licht“ mit Verlaufskurven (nur mit Sensor) | 🔄 (als Nächstes: Pumpe automatisch nach Klima, Zentrale „Anlage läuft von selbst“) |
+| Phase 14–17 | Weitere Funktionen, Klimaautomatik der Pumpe, Datenexport | ⬜ |
 | Phase 18 | Gesamtabnahme auf allen Geräten, Mac-Fenster | ⬜ |
 
 ## 2. Hardware
