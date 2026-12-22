@@ -16,6 +16,22 @@ nonisolated struct TileAssessment: Sendable, Equatable {
     var detail: String?
     /// Wert darf angezeigt werden (auch bei `stale`, dort mit Warnung).
     var showsValue: Bool
+    /// `false`: nur der letzte bekannte Stand (`DataStatus` nicht `current`).
+    var isCurrent = true
+
+    func asOf(_ data: DataStatus) -> TileAssessment {
+        var copy = self
+        copy.isCurrent = data == .current
+        return copy
+    }
+
+    /// Darf die Kachel „gut“ zeigen (grüner Haken)? Alte Werte nie.
+    var looksGood: Bool { level == .normal && isCurrent }
+    /// Text neben dem Symbol.
+    var note: String {
+        let text = detail ?? "in Ordnung"
+        return isCurrent || level == .unavailable ? text : "zuletzt \(text)"
+    }
 }
 
 /// Deutsche Zahlenformate je Messgröße.

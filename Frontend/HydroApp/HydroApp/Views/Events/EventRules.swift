@@ -42,6 +42,17 @@ nonisolated enum EventRules {
             let detail = "\(ml1(ml)) ml · \(sourceText(d["source"]?.string))"
             return .init(title: aborted ? "Dosierung abgebrochen" : "Dosierung beendet", detail: detail,
                          symbol: aborted ? "xmark.circle.fill" : "drop.fill", tone: aborted ? .warning : .normal)
+        case "auto_dose_started":
+            return .init(title: "Automatische Dosierung gestartet", detail: doseDetail(d, volume: "volume_ml"), symbol: "drop.fill", tone: .info)
+        case "auto_dose_finished":
+            let aborted = d["aborted"]?.bool ?? false
+            let parts = [doseDetail(d, volume: "dosed_ml"), aborted ? stopText(d["reason"]?.string) : nil].compactMap { $0 }
+            return .init(title: aborted ? "Automatische Dosierung abgebrochen" : "Automatische Dosierung beendet",
+                         detail: parts.isEmpty ? nil : parts.joined(separator: " · "),
+                         symbol: aborted ? "xmark.circle.fill" : "drop.fill", tone: aborted ? .warning : .normal)
+        case "auto_dosing_blocked":
+            return .init(title: "Automatische Düngung gesperrt", detail: stopText(d["reason"]?.string),
+                         symbol: "pause.circle.fill", tone: .warning)
         case "circulation_changed":
             let on = d["on"]?.bool ?? false
             let mode: String
@@ -68,11 +79,21 @@ nonisolated enum EventRules {
         }
     }
 
+    /// Überschrift und Zeitangabe für Ereignisse vor dem ersten Zeitabgleich des Geräts.
+    static let noTimeTitle = "Uhrzeit unbekannt"
+
+    /// Uhrzeit eines Ereignisses; ohne gültige Gerätezeit nie „01:00 Uhr“ von 1970.
+    static func timeText(_ date: Date, seconds: Bool = false) -> String {
+        guard date.isDeviceTimeSet else { return noTimeTitle }
+        return date.formatted(Date.FormatStyle(date: .omitted, time: seconds ? .standard : .shortened).locale(Locale(identifier: "de_DE")))
+    }
+
     /// Ereignisse nach Kalendertag (lokale Zeitzone), neueste Tage zuerst; innerhalb eines Tages bleibt die Reihenfolge.
+    /// Alles ohne gültige Uhrzeit steht zusammen in einer Gruppe am Ende.
     static func groupedByDay(_ events: [DeviceEvent], calendar: Calendar = .current) -> [(day: Date, events: [DeviceEvent])] {
         var result: [(day: Date, events: [DeviceEvent])] = []
         for event in events.sorted(by: { $0.tUtc > $1.tUtc }) {
-            let day = calendar.startOfDay(for: event.tUtc)
+            let day = event.tUtc.isDeviceTimeSet ? calendar.startOfDay(for: event.tUtc) : .distantPast
             if let last = result.last, last.day == day { result[result.count - 1].events.append(event) }
             else { result.append((day, [event])) }
         }
@@ -85,6 +106,37 @@ nonisolated enum EventRules {
         case "schedule": "nach Zeitplan"
         case "calibration": "Kalibrierung"
         default: "unbekannte Quelle"
+        }
+    }
+
+    /// Menge und EC einer automatischen Dosis, soweit das Gerät sie mitschickt.
+    private static func doseDetail(_ d: [String: JSONValue], volume key: String) -> String? {
+        let parts = [d[key]?.double.map { "\(ml1($0)) ml" },
+                     d["ec_mS_cm"]?.double.map { "EC \(MetricFormat.withUnit($0, for: .ecMsCm))" }].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    /// Grund für Abbruch oder Sperre (API.md Abschnitte 4 und 7). Unbekanntes erscheint roh, das hilft bei der Fehlersuche.
+    private static func stopText(_ reason: String?) -> String? {
+        switch reason {
+        case nil: nil
+        case "user": "von Hand gestoppt"
+        case "tank_empty": "Tank leer"
+        case "sensor_error": "Sensorfehler"
+        case "stale_value": "Messwert veraltet"
+        case "out_of_range": "Messwert unplausibel"
+        case "ph_out_of_range": "pH außerhalb des Bereichs"
+        case "alarm_active": "Alarm aktiv"
+        case "circulation_off", "pump_off": "Tauchpumpe aus"
+        case "time_not_set": "Gerätezeit nicht gesetzt"
+        case "wifi_lost": "WLAN getrennt"
+        case "rate_limit": "Stundenlimit erreicht"
+        case "daily_limit": "Tageslimit erreicht"
+        case "not_calibrated": "nicht kalibriert"
+        case "busy": "Gerät beschäftigt"
+        case "volume_out_of_range": "Menge außerhalb des Bereichs"
+        case "restart": "Neustart"
+        case let other?: other
         }
     }
 

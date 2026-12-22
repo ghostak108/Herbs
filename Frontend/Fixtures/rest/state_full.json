@@ -1,0 +1,73 @@
+{
+  "time_utc": "2026-12-14T10:15:30Z",
+  "time_source": "ntp",
+  "time_valid": true,
+  "uptime_s": 86412,
+  "measurements": {
+    "air_temp_C": 22.4,
+    "air_humidity_pct": 55.1,
+    "lux": 12000,
+    "water_temp_C": 21.0,
+    "ec_mS_cm": 2.0,
+    "ph": 6.1,
+    "level_pct": 100,
+    "air_pressure_hpa": 1013.2,
+    "water_level_pct": 64
+  },
+  "sensor_status": {
+    "air_temp_C": "ok",
+    "air_humidity_pct": "ok",
+    "lux": "ok",
+    "water_temp_C": "ok",
+    "ec_mS_cm": "out_of_range",
+    "ph": "ok",
+    "level_pct": "ok",
+    "air_pressure_hpa": "ok",
+    "water_level_pct": "ok"
+  },
+  "actuators": {
+    "circulation": {
+      "on": false,
+      "mode": "off",
+      "reason": "manual",
+      "since_utc": "2026-12-14T10:00:30Z",
+      "remaining_s": 2700
+    },
+    "dosing": {
+      "state": "idle",
+      "job_id": null,
+      "remaining_ml": 0,
+      "dosed_last_hour_ml": 0,
+      "dosed_today_ml": 7.0,
+      "calibrated": true
+    }
+  },
+  "alarms": [
+    {
+      "code": "ec_mS_cm_high",
+      "severity": "warning",
+      "since_utc": "2026-12-14T09:50:00Z",
+      "value": 2.0,
+      "limit": 1.8
+    }
+  ],
+  "device": {
+    "wifi_rssi_dBm": -61,
+    "ip": "192.168.1.42",
+    "sd_ok": true,
+    "sd_free_MB": 14210,
+    "heap_free_kB": 142
+  },
+  "auto_dosing": {
+    "state": "blocked",
+    "reason": "out_of_range",
+    "next_check_utc": null,
+    "last_dose_utc": "2026-12-14T08:15:05Z",
+    "dosed_today_ml": 7.0
+  },
+  "climate": {
+    "state": "idle",
+    "reason": null,
+    "effect": "none"
+  }
+}

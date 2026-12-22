@@ -39,7 +39,7 @@ struct AlarmSection: View {
             if let limit = alarm.limit { text += ", Grenze \(MetricFormat.withUnit(limit, for: metric))" }
             parts.append(text)
         }
-        parts.append("seit \(alarm.sinceUtc.formatted(date: .omitted, time: .shortened))")
+        parts.append(alarm.sinceUtc.isDeviceTimeSet ? "seit \(alarm.sinceUtc.formatted(date: .omitted, time: .shortened))" : "Beginn unbekannt")
         return parts.joined(separator: " · ")
     }
 

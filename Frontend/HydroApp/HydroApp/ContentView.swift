@@ -74,32 +74,41 @@ private struct SectionContainer: View {
     }
 }
 
-/// Kleine Statusanzeige: live / nur REST / getrennt.
+/// Kleine Statusanzeige: live / nur REST / getrennt. Beim simulierten Gerät steht nie „live“, sondern „Simuliert“.
 struct ConnectionBadge: View {
     @Environment(AppState.self) private var app
 
     var body: some View {
-        Label(app.connection.title, systemImage: symbol)
+        Label(title, systemImage: symbol)
             .labelStyle(.titleAndIcon)
             .font(.caption)
             .foregroundStyle(color)
             // Reiner Text in der Glas-Pille der Werkzeugleiste bekommt vom System keinen Innenabstand.
             .padding(.horizontal, 8)
-            .accessibilityLabel("Verbindung: \(app.connection.title)")
+            .accessibilityLabel(app.isSimulated ? "Simuliertes Gerät, keine echten Werte. Verbindung: \(app.connection.title)"
+                                                : "Verbindung: \(app.connection.title)")
+    }
+
+    private var title: String {
+        guard app.isSimulated else { return app.connection.title }
+        return app.connection == .live ? "Simuliert" : "Simuliert: \(app.connection.title)"
     }
 
     private var symbol: String {
         switch app.connection {
+        case .live where app.isSimulated: "wand.and.stars"
         case .live: "dot.radiowaves.left.and.right"
         case .restOnly: "network"
+        case .faulty: "exclamationmark.triangle"
         case .disconnected: "wifi.slash"
         }
     }
 
     private var color: Color {
         switch app.connection {
+        case .live where app.isSimulated: HydroColors.indigo
         case .live: .green
-        case .restOnly: .orange
+        case .restOnly, .faulty: .orange
         case .disconnected: .red
         }
     }

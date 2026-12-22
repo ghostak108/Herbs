@@ -1,0 +1,1 @@
+{"type": "event", "seq": 10, "data": {"id": "e-000128", "type": "dosing_started", "t_utc": "2026-12-14T10:00:21Z", "data": {"job_id": "d-0043", "volume_ml": 2.5, "source": "app"}}}

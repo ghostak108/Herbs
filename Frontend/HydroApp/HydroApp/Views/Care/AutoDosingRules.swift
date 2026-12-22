@@ -62,7 +62,7 @@ nonisolated enum AutoDosingRules {
     /// „Zuletzt gedüngt: vor 12 Minuten“. `nil` ohne Dosis heute.
     static func lastDoseText(_ state: AutoDosingState?, now: Date, timeZone: TimeZone) -> String? {
         guard let last = state?.lastDoseUtc else { return nil }
-        let seconds = Int(now.timeIntervalSince(last))
+        let seconds = now.timeIntervalSince(last).clampedInt
         if seconds < 60 { return "Zuletzt gedüngt: gerade eben" }
         if seconds < 90 * 60 { return "Zuletzt gedüngt: vor \(max(1, (seconds + 30) / 60)) Minuten" }
         let p = CirculationPlan.calendar(timeZone).dateComponents([.hour, .minute], from: last)
@@ -72,7 +72,7 @@ nonisolated enum AutoDosingRules {
     /// „Heute 3,5 ml“ (alle Dosierungen des Tages).
     static func todayText(_ state: AutoDosingState?) -> String? {
         guard let ml = state?.dosedTodayMl else { return nil }
-        let number = ml == ml.rounded() ? String(Int(ml)) : String(format: "%.1f", ml).replacingOccurrences(of: ".", with: ",")
+        let number = ml == ml.rounded() ? String(ml.clampedInt) : String(format: "%.1f", ml).replacingOccurrences(of: ".", with: ",")
         return "Heute \(number) ml"
     }
 }

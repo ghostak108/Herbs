@@ -7,7 +7,7 @@
     "air_temp_C": 22.4,
     "air_humidity_pct": 55.1,
     "lux": 12000,
-    "water_temp_C": 21.0,
+    "water_temp_C": 26.4,
     "ec_mS_cm": 1.62,
     "ph": null,
     "level_pct": 0,
@@ -27,10 +27,10 @@
   },
   "actuators": {
     "circulation": {
-      "on": true,
+      "on": false,
       "mode": "auto",
-      "reason": "schedule",
-      "since_utc": "2026-12-14T06:00:00Z"
+      "reason": "dry_run_protection",
+      "since_utc": "2026-12-14T10:05:00Z"
     },
     "dosing": {
       "state": "idle",
@@ -42,6 +42,12 @@
     }
   },
   "alarms": [
+    {
+      "code": "level_empty",
+      "severity": "critical",
+      "since_utc": "2026-12-14T10:05:00Z",
+      "value": 0
+    },
     {
       "code": "water_temp_C_high",
       "severity": "warning",

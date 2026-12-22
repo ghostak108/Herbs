@@ -17,10 +17,13 @@ nonisolated enum ControlCommand: Sendable, Equatable {
 nonisolated struct ControlRequest: Codable, Sendable, Equatable {
     var requestId: String
     var command: ControlCommand
+    /// Optional (v1.5): Dauer der Pause in Sekunden, nur bei `circulationSet(.off)`. Ohne Angabe gilt im Gerät 1 h.
+    var durationS: Int?
 
-    init(requestId: String = UUID().uuidString, command: ControlCommand) {
+    init(requestId: String = UUID().uuidString, command: ControlCommand, durationS: Int? = nil) {
         self.requestId = requestId
         self.command = command
+        self.durationS = durationS
     }
 
     private enum Keys: String, CodingKey {
@@ -28,11 +31,13 @@ nonisolated struct ControlRequest: Codable, Sendable, Equatable {
         case command, mode
         case volumeMl = "volume_ml"
         case steps
+        case durationS = "duration_s"
     }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Keys.self)
         requestId = try c.decode(String.self, forKey: .requestId)
+        durationS = try c.decodeIfPresent(Int.self, forKey: .durationS)
         switch try c.decode(String.self, forKey: .command) {
         case "circulation_set":
             command = .circulationSet(try c.decode(CirculationSetMode.self, forKey: .mode))
@@ -54,6 +59,7 @@ nonisolated struct ControlRequest: Codable, Sendable, Equatable {
         case .circulationSet(let mode):
             try c.encode("circulation_set", forKey: .command)
             try c.encode(mode, forKey: .mode)
+            if mode == .off { try c.encodeIfPresent(durationS, forKey: .durationS) }
         case .dosingStart(let ml):
             try c.encode("dosing_start", forKey: .command)
             try c.encode(ml, forKey: .volumeMl)
@@ -69,6 +75,13 @@ nonisolated struct ControlRequest: Codable, Sendable, Equatable {
 nonisolated struct CirculationAck: Codable, Sendable, Equatable {
     var on: Bool
     var mode: CirculationMode
+    /// Optional (v1.5): Restdauer der Pause in Sekunden, nur bei `mode: off`.
+    var remainingS: Int? = nil
+
+    enum CodingKeys: String, CodingKey {
+        case on, mode
+        case remainingS = "remaining_s"
+    }
 }
 
 /// Gemeinsame Antwort aller Befehle; nicht zutreffende Felder sind `nil`.

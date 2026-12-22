@@ -33,7 +33,7 @@ struct EventsView: View {
                     }
                     .listRowBackground(HydroColors.card)
                 } header: {
-                    HerbsSectionTitle(group.day.formatted(Self.dayStyle))
+                    HerbsSectionTitle(group.day.isDeviceTimeSet ? group.day.formatted(Self.dayStyle) : EventRules.noTimeTitle)
                 }
             }
         }
@@ -43,8 +43,6 @@ struct EventsView: View {
 
 private struct EventRow: View {
     let event: DeviceEvent
-
-    static let timeStyle = Date.FormatStyle(date: .omitted, time: .standard).locale(Locale(identifier: "de_DE"))
 
     private var item: EventPresentation { EventRules.presentation(for: event) }
 
@@ -64,7 +62,7 @@ private struct EventRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.title).font(.subheadline.weight(.semibold))
                 if let detail = item.detail { Text(detail).font(.caption).foregroundStyle(.secondary) }
-                Text(event.tUtc.formatted(EventRow.timeStyle)).font(.caption).foregroundStyle(.secondary)
+                Text(EventRules.timeText(event.tUtc, seconds: true)).font(.caption).foregroundStyle(.secondary)
             }
         }
         .padding(.vertical, 2)

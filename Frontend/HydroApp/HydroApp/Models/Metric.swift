@@ -48,6 +48,8 @@ nonisolated enum Metric: String, CaseIterable, Codable, Sendable, Hashable, Iden
 nonisolated enum SensorStatus: String, FallbackStringEnum {
     case ok, stale, error, missing
     case notInstalled = "not_installed"
+    /// Seit API v1.5: Messbereich überschritten, der wahre Wert liegt mindestens beim gemeldeten.
+    case outOfRange = "out_of_range"
     case unknown
     static var fallback: SensorStatus { .unknown }
 }

@@ -37,6 +37,14 @@ nonisolated enum DeviceError: Error, Sendable, Equatable {
         if case .api(let status, _) = self { status } else { nil }
     }
 
+    /// Etwas hat geantwortet, nur nicht brauchbar (HTTP-Fehler oder unlesbar). `false`: keine Antwort.
+    var gotResponse: Bool {
+        switch self {
+        case .api, .decoding: true
+        case .timeout, .disconnected, .transport: false
+        }
+    }
+
     /// Aktuelle Einstellungen aus einem `rev_conflict`.
     var conflictSettings: DeviceSettings? {
         if case .api(_, let body) = self { body.settings } else { nil }

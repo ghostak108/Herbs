@@ -120,7 +120,16 @@ nonisolated struct LiveConnection: Sendable {
             @unknown default: continue
             }
             // Nicht lesbare Nachrichten ignorieren, nie abstürzen (API.md Abschnitt 1).
-            guard let decoded = try? APICoding.decoder().decode(WSMessage.self, from: data) else { continue }
+            // Ein unlesbarer Zustand wird aber gemeldet, sonst blieben alte Werte unbemerkt als „live“ stehen.
+            let decoded: WSMessage
+            do {
+                decoded = try APICoding.decoder().decode(WSMessage.self, from: data)
+            } catch {
+                if (try? APICoding.decoder().decode(WSHead.self, from: data))?.type == "state" {
+                    continuation.yield(.unreadableState(.decoding(String(String(describing: error).prefix(160)))))
+                }
+                continue
+            }
             switch decoded.payload {
             case .hello(let hello):
                 guard hello.apiVersion == DeviceInfo.supportedApiVersion else { throw LiveError.incompatible }

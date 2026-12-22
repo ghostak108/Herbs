@@ -28,8 +28,8 @@ func healthy() -> DeviceState {
     s.sensorStatus[.lux] = .ok
     return s
 }
-func sum(_ s: DeviceState, offline: Bool = false, th: MetricMap<Threshold>? = thresholds) -> HomeSummary {
-    HomeRules.summary(state: s, thresholds: th, offline: offline)
+func sum(_ s: DeviceState, data: DataStatus = .current, th: MetricMap<Threshold>? = thresholds) -> HomeSummary {
+    HomeRules.summary(state: s, thresholds: th, data: data)
 }
 func card(_ r: HomeSummary, _ m: Metric) -> HomeCard? { r.cards.first { $0.id == m.rawValue } }
 func alarm(_ code: String, _ sev: Severity = .warning) -> Alarm {
@@ -142,10 +142,26 @@ check(multiSum.items.count == 3 && multiSum.items.first?.level == .action, "alle
 check(multiSum.items.filter { $0.cardID == nil }.count == 1 && multiSum.items.filter { $0.cardID != nil }.count == 2, "cardID: nur der Alarm ohne Karte hat keine")
 
 // 9. Offline: unbekannt, nie „gut“; mit Problemen bleiben sie in der Liste
-let off = sum(healthy(), offline: true)
+let off = sum(healthy(), data: .offline)
 check(off.level == .unknown && off.headline == HomeRules.offlineHeadline, "offline: \(off.headline)")
-let offProblem = sum(water, offline: true)
+let offProblem = sum(water, data: .offline)
 check(offProblem.level == .unknown && offProblem.items.count == 1, "offline mit Problem")
+// Alte Werte nie „gut“, egal warum sie alt sind (C03).
+for data in DataStatus.allCases where data != .current {
+    let old = sum(healthy(), data: data)
+    check(old.level == .unknown && old.headline != HomeRules.goodHeadline && old.hint != nil, "\(data): \(old.headline)")
+    check(!old.cards.contains { $0.level == .good } && old.cards.allSatisfy { $0.word.hasPrefix("zuletzt ") }, "\(data): keine Karte grün")
+    let warned = sum(water, data: data)
+    check(warned.cards.contains { $0.level == .action || $0.level == .notice }, "\(data): Warnung bleibt Warnung")
+}
+let okTile = TileAssessor.assess(metric: .waterTempC, value: 20, status: .ok, threshold: nil, alarms: [])
+let warmTile = TileAssessor.assess(metric: .waterTempC, value: 30, status: .ok, threshold: Threshold(min: nil, max: 26), alarms: [])
+check(okTile.asOf(.current).looksGood && okTile.note == "in Ordnung", "Kachel frisch: grün")
+for data in DataStatus.allCases where data != .current {
+    check(!okTile.asOf(data).looksGood && okTile.asOf(data).note == "zuletzt in Ordnung", "Kachel \(data): nicht grün")
+    check(warmTile.asOf(data).level == .warning && warmTile.asOf(data).note.hasPrefix("zuletzt über"), "Kachel \(data): Warnung bleibt")
+}
+check(Set(DataStatus.allCases.compactMap { HomeRules.notCurrent($0)?.headline }).count == 4, "Jede Ursache hat eine eigene Aussage")
 
 // 10. Fixture state_degraded.json stürzt nicht und ist nicht „gut“
 let degraded = sum(load(DeviceState.self, "rest/state_degraded.json"))
@@ -160,7 +176,7 @@ check(!allTexts.contains { $0.contains("EC") || $0.contains("TDS") || $0.contain
 var phState = healthy(); phState.measurements.ph = 6.0; phState.sensorStatus[.ph] = .ok
 let guardBand = PhGuard(min: 5.0, max: 7.0)
 func phCard(_ s: DeviceState, guardBand g: PhGuard?) -> HomeCard? {
-    card(HomeRules.summary(state: s, thresholds: thresholds, offline: false, phGuard: g), .ph)
+    card(HomeRules.summary(state: s, thresholds: thresholds, data: .current, phGuard: g), .ph)
 }
 check(phCard(phState, guardBand: guardBand)?.word == "passt", "pH 6,0 in 5-7: passt")
 phState.measurements.ph = 4.5

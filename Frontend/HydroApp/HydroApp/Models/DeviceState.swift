@@ -149,10 +149,13 @@ nonisolated struct Circulation: Codable, Sendable, Equatable {
     var mode: CirculationMode
     var reason: CirculationReason
     var sinceUtc: Date
+    /// Optional (v1.5): Restdauer der Pause in Sekunden, nur bei `mode: off`.
+    var remainingS: Int? = nil
 
     enum CodingKeys: String, CodingKey {
         case on, mode, reason
         case sinceUtc = "since_utc"
+        case remainingS = "remaining_s"
     }
 }
 

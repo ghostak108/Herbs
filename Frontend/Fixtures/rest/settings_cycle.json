@@ -6,7 +6,7 @@
     "air_temp_C":       { "min": 15, "max": 32 },
     "air_humidity_pct": { "min": 30, "max": 85 },
     "water_temp_C":     { "min": 16, "max": 26 },
-    "ec_mS_cm":         { "min": 1.0, "max": 2.4 },
+    "ec_mS_cm":         { "min": 1.0, "max": 1.8 },
     "ph":               { "min": null, "max": null },
     "level_pct":        { "min": 20, "max": null },
     "lux":              { "min": null, "max": null }

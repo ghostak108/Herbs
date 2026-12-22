@@ -17,7 +17,7 @@
     },
     "ec_mS_cm": {
       "min": 1.0,
-      "max": 2.4
+      "max": 1.8
     },
     "ph": {
       "min": null,

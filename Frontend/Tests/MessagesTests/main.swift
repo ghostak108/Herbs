@@ -90,6 +90,54 @@ check(g1.important.map(\.id) == [a.id], "Gelesene wichtige verlassen die Gruppe 
 check(g1.others.map(\.id) == [d.id, c.id, b.id], "… und stehen unter Weitere nach Zeit")
 check(g1.important.count + g1.others.count == all.count, "Nichts geht verloren")
 
+// MARK: Kennung (APPR-6): zwei Alarme derselben Sekunde
+let same1 = raised("level_empty", critical: true, at: 500), same2 = raised("failsafe_active", critical: true, at: 500)
+check(same1.id != same2.id, "Gleiche Sekunde, anderer Code: eigene Kennung")
+let sameGroups = MessagesRules.groups([same1, same2], state: MessagesRules.markRead(same1, in: .empty))
+check(sameGroups.important.map(\.id) == [same2.id] && sameGroups.others.map(\.id) == [same1.id], "Einen gelesen: der andere bleibt ungelesen")
+let job1 = ev("auto_dose_finished", ["job_id": .string("d-1")], at: 500), job2 = ev("auto_dose_finished", ["job_id": .string("d-2")], at: 500)
+check(job1.id != job2.id, "Gleiche Sekunde, anderer Auftrag: eigene Kennung")
+check(DeviceEvent(tUtc: t0, type: "x", eventId: "e-1").id != DeviceEvent(tUtc: t0, type: "x", eventId: "e-2").id, "Kennung vom Gerät zählt")
+
+// MARK: Ereignisse vor dem ersten Zeitabgleich (1970 plus Betriebszeit)
+let early = DeviceEvent(tUtc: Date(timeIntervalSince1970: 42), type: "alarm_raised",
+                        data: ["code": .string("level_empty"), "severity": .string("critical")], eventId: "e-early")
+let readTo = MessageReadState(readUntil: t0, readIDs: [])
+check(!MessagesRules.isRead(early, in: readTo), "Ohne gültige Uhrzeit: nicht automatisch gelesen")
+let earlyRead = MessagesRules.markAllRead([early, a], in: .empty)
+check(MessagesRules.isRead(early, in: earlyRead) && MessagesRules.isRead(a, in: earlyRead), "Alles gelesen gilt auch ohne Uhrzeit")
+check(earlyRead.readUntil == a.tUtc, "Grenze kommt nur aus gültigen Uhrzeiten")
+check(MessagesRules.markAllRead([early], in: .empty).readUntil == nil, "Nur Ereignisse ohne Uhrzeit: keine Grenze 1970")
+
+check(MessageRules.dayTitle(.distantPast) == "Uhrzeit unbekannt" && EventRules.timeText(early.tUtc) == "Uhrzeit unbekannt", "Nie „1970“ in der Anzeige")
+let pumpPause = ev("auto_dosing_blocked", ["reason": .string("pump_off")]), tankPause = ev("auto_dosing_blocked", ["reason": .string("tank_empty")])
+check(MessagesRules.listed([pumpPause, tankPause]) == [tankPause] && MessagesRules.groups([pumpPause, tankPause], state: .empty).others == [tankPause],
+      "Pumpenpause nicht auflisten, andere Sperren schon")
+
+// MARK: Automatische Dosen in Klartext (APPR-8)
+let doseStart = MessageRules.presentation(for: ev("auto_dose_started", ["job_id": .string("d-1"), "volume_ml": .number(1)]))
+check(doseStart.title == "Dünger wird gegeben" && doseStart.detail?.contains("Automatisch") == true, "Auto-Dosis gestartet: \(doseStart)")
+let doseEnd = MessageRules.presentation(for: ev("auto_dose_finished", ["dosed_ml": .number(1), "aborted": .bool(false)]))
+check(doseEnd.title == "Dünger gegeben" && doseEnd.level == .good, "Auto-Dosis fertig: \(doseEnd)")
+let reasons = ["user", "tank_empty", "sensor_error", "circulation_off", "time_not_set", "wifi_lost", "rate_limit", "daily_limit",
+               "not_calibrated", "busy", "volume_out_of_range", "restart"]
+for reason in reasons + ["etwas_neues"] {
+    let item = MessageRules.presentation(for: ev("auto_dose_finished", ["aborted": .bool(true), "reason": .string(reason)]))
+    check(item.title == "Düngergabe abgebrochen" && item.level == .notice, "Abbruch \(reason): \(item.title)")
+    check(item.detail?.isEmpty == false && item.detail?.contains("_") == false && item.detail?.contains(reason) == false, "Abbruch \(reason): Klartext (\(item.detail ?? "nil"))")
+}
+check(MessageRules.presentation(for: ev("auto_dose_finished", ["aborted": .bool(true)])).title == "Düngergabe abgebrochen", "Abbruch ohne Grund")
+for reason in ["sensor_error", "stale_value", "out_of_range", "ph_out_of_range", "alarm_active", "tank_empty", "pump_off", "wifi_lost",
+               "not_calibrated", "rate_limit", "daily_limit", "etwas_neues"] {
+    let event = ev("auto_dosing_blocked", ["reason": .string(reason)])
+    let item = MessageRules.presentation(for: event)
+    check(item.title.hasPrefix("Düngen pausiert") && !item.title.contains("_"), "Sperre \(reason): \(item.title)")
+    check(MessagesRules.severity(of: event) == .hint, "Sperre \(reason): Hinweis (was dringend ist, meldet der Alarm)")
+}
+for type in ["auto_dose_started", "auto_dose_finished", "auto_dosing_blocked"] {
+    check(MessagesRules.destination(of: ev(type)) == .care, "\(type) → Pflege")
+}
+
 // MARK: Speichern
 let suite = UserDefaults(suiteName: "messages-tests-\(UUID().uuidString)")!
 check(MessagesRules.load(from: suite) == .empty, "Nichts gespeichert: leer")

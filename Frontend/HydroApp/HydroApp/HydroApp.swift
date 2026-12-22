@@ -10,9 +10,8 @@ import SwiftUI
         #if os(iOS)
         HerbsNavigationBar.apply()
         #endif
-        // Startet mit dem simulierten Gerät; `ConnectionManager.start()` wendet die gespeicherte Auswahl
-        // (`deviceSource`: Mock oder echtes Gerät) an.
-        let state = AppState(client: MockDeviceClient(autoDosingDemo: true))
+        // Startet ohne Gerät; `ConnectionManager.start()` entscheidet über echtes oder simuliertes Gerät.
+        let state = AppState(client: OfflineDeviceClient())
         _appState = State(initialValue: state)
         _link = State(initialValue: ConnectionManager(app: state))
     }
@@ -28,14 +27,14 @@ import SwiftUI
                     appState.start()
                 }
                 // Prüft Benachrichtigungen, fragt aber nie nach Erlaubnis (nur der Schalter in den Einstellungen).
-                .task { await notifications.run(app: appState) }
+                .task { await notifications.run(app: appState, link: link) }
                 // Hintergrund: Live-Kanal beenden. Wieder aktiv: sofort neu verbinden (R1).
                 .onChange(of: scenePhase) { _, phase in
                     switch phase {
                     case .background: appState.suspend()
                     case .active:
                         appState.resume()
-                        link.retryIfDenied()
+                        link.retryWhenActive()
                     default: break
                     }
                 }

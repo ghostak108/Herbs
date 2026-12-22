@@ -1,0 +1,9 @@
+{
+  "error": {
+    "code": "dosing_too_soon",
+    "message": "Mindestabstand noch nicht erreicht.",
+    "details": {
+      "retry_after_s": 42
+    }
+  }
+}

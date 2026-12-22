@@ -1,0 +1,11 @@
+{
+  "error": {
+    "code": "dosing_limit_reached",
+    "message": "Tagesmenge erreicht.",
+    "details": {
+      "limit_ml": 60,
+      "used_ml": 59,
+      "window": "day"
+    }
+  }
+}

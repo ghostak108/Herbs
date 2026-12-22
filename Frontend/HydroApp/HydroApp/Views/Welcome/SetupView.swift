@@ -21,7 +21,7 @@ struct SetupView: View {
     @Environment(ConnectionManager.self) private var link: ConnectionManager?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.openURL) private var openURL
-    @AppStorage("deviceSource") private var deviceSource: DeviceSource = .mock
+    @AppStorage(DeviceSource.storageKey) private var deviceSource = DeviceSource.preset
     @AppStorage(AppMode.storageKey) private var appMode: AppMode = .standard
     @AppStorage("manualHost") private var manualHost = ""
     @AppStorage(SetupRules.doneKey) private var setupDone = false
@@ -48,14 +48,14 @@ struct SetupView: View {
 
     // MARK: Zustand
 
-    private var isSimulated: Bool { deviceSource == .mock }
+    private var isSimulated: Bool { deviceSource == .mock && ConnectionSettings.mockAllowed(appMode) }
 
     private var phase: SetupSearchPhase {
         if !started { return .searching }
         if isSimulated { return simPhase }
         guard let link else { return .notFound(nil) }
         switch link.state {
-        case .mock, .searching: return .searching
+        case .mock, .notSetUp, .searching: return .searching
         case .choose(let devices): return .choose(devices)
         case .needsPairing(let device), .connected(let device): return .found(device)
         case .failed(let message): return .notFound(message == ConnectionManager.notFoundText ? nil : message)
@@ -126,7 +126,7 @@ struct SetupView: View {
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Später") { onFinish(false) } }
+                ToolbarItem(placement: .cancellationAction) { Button("Später") { searchTask?.cancel(); onFinish(false) } }
                 #if DEBUG
                 ToolbarItem(placement: .primaryAction) { debugMenu }
                 #endif
@@ -136,7 +136,7 @@ struct SetupView: View {
         .frame(minWidth: 420, minHeight: 640)
         #endif
         .tint(HydroColors.green)
-        .onAppear(perform: begin)
+        .onAppear(perform: restart)
         .onDisappear { searchTask?.cancel() }
         .onChange(of: phase) { _, new in if new != .searching { firstSearchDone = true } }
         .onChange(of: step) { _, new in
@@ -427,11 +427,6 @@ struct SetupView: View {
 
     // MARK: Suche
 
-    private func begin() {
-        if !ConnectionSettings.mockAllowed(appMode) && deviceSource == .mock { deviceSource = .device }
-        restart()
-    }
-
     /// (Neu) suchen. Beim ersten Mal erst nach einer kurzen Pause, damit die Erklärung zum iOS-Dialog zuerst zu lesen ist.
     private func restart() {
         searchTask?.cancel()
@@ -443,6 +438,7 @@ struct SetupView: View {
             if isSimulated {
                 await simulate()
             } else {
+                deviceSource = .device   // ab hier eingerichtet: Die Erklärung war zu lesen, die App darf suchen
                 link?.sourceChanged()
             }
             try? await Task.sleep(for: .seconds(SetupRules.searchTimeout))
@@ -476,6 +472,7 @@ struct SetupView: View {
             simPhase = .found(simulatedDevice(host: endpoint.display))
         } else {
             started = true
+            deviceSource = .device
             link?.preferManualAddress()
             link?.connect()
         }

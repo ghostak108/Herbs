@@ -27,6 +27,21 @@ check(p(ev("settings_changed", ["settings_rev": .number(8)])).detail == nil, "se
 check(p(ev("failsafe_entered")).tone == .critical && p(ev("failsafe_left")).tone == .good, "Failsafe")
 check(p(ev("etwas_neues")).title == "Ereignis: etwas_neues", "unbekannter Typ")
 
+let undatedGroups = EventRules.groupedByDay([5, 200_000, 1_800_000_000].map { DeviceEvent(tUtc: Date(timeIntervalSince1970: $0), type: "x") })
+check(undatedGroups.count == 2 && undatedGroups.last?.events.count == 2, "Ohne Uhrzeit: eine Gruppe am Ende (\(undatedGroups.count))")
+
+// Automatische Dosen und Sperren (APPR-8), Datenfelder nach API.md Abschnitt 7
+let autoStart = p(ev("auto_dose_started", ["job_id": .string("d-1"), "volume_ml": .number(1), "ec_mS_cm": .number(1.31)]))
+check(autoStart.title == "Automatische Dosierung gestartet" && autoStart.detail?.contains("1 ml") == true && autoStart.detail?.contains("1,31") == true, "auto_dose_started: \(autoStart)")
+let autoEnd = p(ev("auto_dose_finished", ["dosed_ml": .number(1), "ec_mS_cm": .number(1.31), "aborted": .bool(false)]))
+check(autoEnd.title == "Automatische Dosierung beendet" && autoEnd.tone == .normal, "auto_dose_finished: \(autoEnd)")
+let autoAbort = p(ev("auto_dose_finished", ["dosed_ml": .number(0.4), "aborted": .bool(true), "reason": .string("tank_empty")]))
+check(autoAbort.title == "Automatische Dosierung abgebrochen" && autoAbort.detail?.contains("Tank leer") == true && autoAbort.tone == .warning, "Abbruch mit Grund: \(autoAbort)")
+check(p(ev("auto_dose_finished", ["aborted": .bool(true), "reason": .string("neu_xy")])).detail?.contains("neu_xy") == true, "unbekannter Grund: Rohwert im Entwicklermodus")
+let blockedEvent = p(ev("auto_dosing_blocked", ["reason": .string("tank_empty")]))
+check(blockedEvent.title == "Automatische Düngung gesperrt" && blockedEvent.detail?.contains("Tank leer") == true && blockedEvent.tone == .warning, "auto_dosing_blocked: \(blockedEvent)")
+for type in ["auto_dose_started", "auto_dose_finished", "auto_dosing_blocked"] { check(!p(ev(type)).title.isEmpty, "\(type) ohne Daten stürzt nicht") }
+
 var cal = Calendar(identifier: .gregorian); cal.timeZone = TimeZone(identifier: "Europe/Berlin")!
 let day1 = cal.date(from: DateComponents(year: 2026, month: 12, day: 14, hour: 10))!
 let day1b = cal.date(from: DateComponents(year: 2026, month: 12, day: 14, hour: 23))!

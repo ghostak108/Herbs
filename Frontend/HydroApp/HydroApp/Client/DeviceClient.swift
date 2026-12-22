@@ -8,6 +8,8 @@ nonisolated enum LiveUpdate: Sendable, Equatable {
     /// und meldet danach wieder `.connected`.
     case disconnected
     case state(DeviceState)
+    /// Ein `state` kam an, passt aber nicht zum Vertrag. Die Verbindung steht, neue Werte gibt es nicht.
+    case unreadableState(DeviceError)
     case event(DeviceEvent)
 }
 

@@ -32,7 +32,7 @@ nonisolated enum ControlRules {
     /// Wartezeit aus `details.retry_after_s` (z. B. bei `dosing_too_soon`).
     static func retryAfter(_ error: DeviceError) -> Int? {
         guard case .api(_, let body) = error, let value = body.error.details?["retry_after_s"]?.double else { return nil }
-        return Int(value.rounded(.up))
+        return value.rounded(.up).clampedInt
     }
 
     /// Fehlertext für die Steuerung: `germanMessage` plus Angaben aus `details`, soweit vorhanden.

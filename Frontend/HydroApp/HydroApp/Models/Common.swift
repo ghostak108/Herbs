@@ -106,7 +106,8 @@ nonisolated enum JSONValue: Codable, Sendable, Equatable {
 
     var string: String? { if case .string(let v) = self { v } else { nil } }
     var double: Double? { if case .number(let v) = self { v } else { nil } }
-    var int: Int? { double.map { Int($0) } }
+    /// Ganzzahl ohne Nachkommastellen. `nil`, wenn die Zahl nicht in `Int` passt (`Int(1e20)` würde abstürzen).
+    var int: Int? { double.flatMap { Int(exactly: $0.rounded(.towardZero)) } }
     var bool: Bool? { if case .bool(let v) = self { v } else { nil } }
     var isNull: Bool { if case .null = self { true } else { false } }
 
@@ -129,4 +130,16 @@ nonisolated enum APICoding {
         e.outputFormatting = [.sortedKeys]
         return e
     }
+}
+
+nonisolated extension Double {
+    /// Umwandlung für Zahlen vom Gerät, die nie abstürzt: schneidet Nachkommastellen ab und begrenzt auf ±10^15.
+    /// Die Grenze liegt weit unter `Int.max`, damit auch das Weiterrechnen (`+ 30`) nicht überläuft. Keine Zahl ergibt 0.
+    var clampedInt: Int { isNaN ? 0 : Int(Swift.min(Swift.max(self, -1e15), 1e15)) }
+}
+
+nonisolated extension Date {
+    /// `false` für Zeitstempel vor dem ersten Zeitabgleich des Geräts (1970 plus Betriebszeit, API.md Abschnitt 6).
+    /// Grenze 2020-01-01: älter als das Projekt, also nie eine echte Gerätezeit.
+    var isDeviceTimeSet: Bool { timeIntervalSince1970 >= 1_577_836_800 }
 }

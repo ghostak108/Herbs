@@ -53,7 +53,7 @@ final class ControlModel {
         let ml = volumeMl
         await send(.dosingStart(volumeMl: ml)) { response in
             var text = "Dosierung von \(ControlRules.number(response.volumeMl ?? ml)) ml gestartet."
-            if let s = response.estimatedDurationS { text += " Dauer etwa \(Int(s.rounded())) s." }
+            if let s = response.estimatedDurationS { text += " Dauer etwa \(s.rounded().clampedInt) s." }
             return text
         }
     }
@@ -99,21 +99,25 @@ final class ControlModel {
         feedback = nil
         defer { isSending = false }
 
+        let epoch = app.deviceEpoch
         var rev = settings.settingsRev
         for attempt in 0..<2 {
             do {
                 var patch = SettingsPatch(settingsRev: rev)
                 try build(&patch)
                 let saved = try await app.client.updateSettings(patch)
+                guard epoch == app.deviceEpoch else { return }   // Antwort eines früheren Geräts
                 app.adoptSettings(saved)
                 return  // E4: keine Erfolgskarte, Rhythmus-Zeile und Schalter zeigen den neuen Zustand; Fehlerkarten bleiben
 
             } catch let error as DeviceError {
+                guard epoch == app.deviceEpoch else { return }
                 if error.code == "rev_conflict", attempt == 0 {
                     if let device = error.conflictSettings {
                         app.adoptSettings(device)
                     } else {
                         await app.reloadSettings()
+                        guard epoch == app.deviceEpoch else { return }   // sonst ginge die Wiederholung ans neue Gerät
                     }
                     rev = app.settings?.settingsRev ?? rev
                     continue

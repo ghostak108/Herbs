@@ -16,7 +16,6 @@ private struct SettingsContent: View {
     @Environment(AppState.self) private var app
     @Environment(ConnectionManager.self) private var link: ConnectionManager?
     @State private var model: SettingsModel
-    @AppStorage("deviceSource") private var deviceSource: DeviceSource = .mock
     @AppStorage(AppMode.storageKey) private var appMode: AppMode = .standard
 
     init(app: AppState) {
@@ -26,15 +25,9 @@ private struct SettingsContent: View {
     var body: some View {
         SettingsHome()
             .environment(model)
-            .onAppear { normalizeSource() }
-            .onChange(of: appMode) { _, _ in normalizeSource() }
+            .onChange(of: appMode) { _, _ in link?.modeChanged() }
             .onChange(of: app.settings) { _, _ in model.syncFromApp() }
-    }
-
-    private func normalizeSource() {
-        guard !ConnectionSettings.mockAllowed(appMode), deviceSource == .mock else { return }
-        deviceSource = .device
-        link?.sourceChanged()
+            .onChange(of: app.deviceEpoch) { _, _ in model.syncFromApp() }
     }
 }
 
@@ -44,7 +37,6 @@ private struct SettingsHome: View {
     @Environment(SettingsModel.self) private var model
     @Environment(ConnectionManager.self) private var link: ConnectionManager?
     @Environment(NotificationCoordinator.self) private var notifications: NotificationCoordinator?
-    @AppStorage("deviceSource") private var deviceSource: DeviceSource = .mock
     @AppStorage(AppMode.storageKey) private var appMode: AppMode = .standard
 
     var body: some View {
@@ -88,12 +80,12 @@ private struct SettingsHome: View {
     }
 
     private var connectionSummary: String {
-        if deviceSource == .mock { return "Simuliert" }
         switch link?.state {
         case .connected: return "Verbunden"
         case .searching: return "Suche …"
         case .needsPairing: return "Koppeln"
         case .mock: return "Simuliert"
+        case .notSetUp: return "Einrichten"
         default: return "Nicht verbunden"
         }
     }

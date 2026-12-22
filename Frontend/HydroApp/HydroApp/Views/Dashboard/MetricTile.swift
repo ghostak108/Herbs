@@ -93,6 +93,9 @@ struct MetricTile: View {
 
     private var isSwitchLevel: Bool { metric == .levelPct && levelMode == .switchOnly }
 
+    /// Alte Werte: neutral statt grün. Warnungen behalten ihre Farbe.
+    private var color: Color { assessment.level == .normal && !assessment.looksGood ? .gray : assessment.level.color }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Label(metric.title, systemImage: metric.symbol)
@@ -104,13 +107,13 @@ struct MetricTile: View {
 
             if metric == .levelPct, levelMode == .percent, assessment.showsValue, let value {
                 ProgressView(value: min(max(value, 0), 100), total: 100)
-                    .tint(assessment.level.color)
+                    .tint(color)
             }
 
             Label {
-                Text(assessment.detail ?? "in Ordnung")
+                Text(assessment.note)
             } icon: {
-                Image(systemName: assessment.level.symbol).foregroundStyle(assessment.level.color)
+                Image(systemName: assessment.level == .normal && !assessment.looksGood ? "clock" : assessment.level.symbol).foregroundStyle(color)
             }
                 .font(.caption)
                 .foregroundStyle(assessment.level == .normal ? Color.secondary : assessment.level.color)
@@ -118,7 +121,7 @@ struct MetricTile: View {
         }
         .cardBackground(tint: assessment.level == .normal ? nil : assessment.level.color)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(metric.title), \(spokenValue), \(assessment.level.accessibilityName)")
+        .accessibilityLabel("\(metric.title), \(spokenValue), \(assessment.isCurrent ? "" : "zuletzt ")\(assessment.level.accessibilityName)")
     }
 
     @ViewBuilder

@@ -60,7 +60,8 @@ nonisolated enum MessagesRules {
             case .ecMsCm, .waterTempC, .ph: return code.hasPrefix("sensor_error:") ? .home : .history
             default: return .home // Licht und Luft haben keinen einfachen Verlauf
             }
-        case "dosing_started", "dosing_finished", "circulation_changed", "failsafe_entered", "failsafe_left":
+        case "dosing_started", "dosing_finished", "auto_dose_started", "auto_dose_finished", "auto_dosing_blocked",
+             "circulation_changed", "failsafe_entered", "failsafe_left":
             return .care
         case "settings_changed":
             return .settings
@@ -69,10 +70,20 @@ nonisolated enum MessagesRules {
         }
     }
 
+    // MARK: Auswahl
+
+    /// Was der Standardmodus zeigt: alles außer „Düngen pausiert, weil die Pumpe steht“. Das passiert bei jeder
+    /// geplanten Pumpenpause und würde die Liste füllen. Pflege und Ereignisliste (Entwicklermodus) zeigen es weiter.
+    static func listed(_ events: [DeviceEvent]) -> [DeviceEvent] {
+        events.filter { !($0.type == "auto_dosing_blocked" && $0.data["reason"]?.string == AutoDosingBlockReason.pumpOff.rawValue) }
+    }
+
     // MARK: Gelesen
 
+    /// Die Grenze `readUntil` gilt nur für echte Uhrzeiten: Ein Zeitstempel von 1970 läge immer davor, die Meldung
+    /// wäre nie als neu zu sehen. Solche Meldungen zählen nur über ihre Kennung.
     static func isRead(_ event: DeviceEvent, in state: MessageReadState) -> Bool {
-        if let until = state.readUntil, event.tUtc <= until { return true }
+        if let until = state.readUntil, event.tUtc.isDeviceTimeSet, event.tUtc <= until { return true }
         return state.readIDs.contains(event.id)
     }
 
@@ -83,12 +94,12 @@ nonisolated enum MessagesRules {
         return next
     }
 
-    /// „Alles gelesen“: hebt die Grenze auf die neueste Meldung an und leert die Einzelliste (sie ist dann überflüssig).
+    /// „Alles gelesen“: hebt die Grenze auf die neueste Meldung an. In der Einzelliste bleiben nur Meldungen ohne
+    /// gültige Uhrzeit, alle anderen deckt die Grenze ab.
     static func markAllRead(_ events: [DeviceEvent], in state: MessageReadState) -> MessageReadState {
-        guard let newest = events.map(\.tUtc).max() else { return state }
-        let until = max(newest, state.readUntil ?? newest)
-        // Einzelne IDs oberhalb der Grenze gibt es nicht (alles Neueste ist gelesen): Liste leeren.
-        return MessageReadState(readUntil: until, readIDs: [])
+        guard !events.isEmpty else { return state }
+        let until = (events.map(\.tUtc).filter(\.isDeviceTimeSet) + [state.readUntil].compactMap { $0 }).max()
+        return MessageReadState(readUntil: until, readIDs: Set(events.filter { !$0.tUtc.isDeviceTimeSet }.map(\.id)))
     }
 
     /// Einträge für Meldungen, die das Gerät nicht mehr liefert, verlieren ihre Bedeutung: aufräumen, damit der
@@ -107,7 +118,7 @@ nonisolated enum MessagesRules {
     }
 
     static func unreadCount(_ events: [DeviceEvent], state: MessageReadState) -> Int {
-        events.filter { !isRead($0, in: state) }.count
+        listed(events).filter { !isRead($0, in: state) }.count
     }
 
     /// Wichtig zuerst, dann Hinweis, dann Info; innerhalb einer Stufe die neueste zuerst. Bei gleicher Zeit
@@ -124,7 +135,7 @@ nonisolated enum MessagesRules {
     /// Zwei Gruppen für Q5b: „Wichtig“ (nur ungelesene wichtige oben, damit Erledigtes nicht dauernd oben klebt)
     /// und „Weitere“ (alles übrige, nach Tagen weiter über `EventRules.groupedByDay` gruppierbar).
     static func groups(_ events: [DeviceEvent], state: MessageReadState) -> (important: [DeviceEvent], others: [DeviceEvent]) {
-        let ordered = sorted(events)
+        let ordered = sorted(listed(events))
         let important = ordered.filter { severity(of: $0) == .important && !isRead($0, in: state) }
         let ids = Set(important.map(\.id))
         let others = ordered.filter { !ids.contains($0.id) }.sorted { $0.tUtc > $1.tUtc }

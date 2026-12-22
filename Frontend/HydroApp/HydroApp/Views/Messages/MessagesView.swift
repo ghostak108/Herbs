@@ -10,13 +10,12 @@ struct MessagesView: View {
     @State private var appearedAt: Date?
     @State private var taps = 0
 
-    private static let timeStyle = Date.FormatStyle(date: .omitted, time: .shortened).locale(Locale(identifier: "de_DE"))
     /// Mindestverweildauer, ab der das Verlassen des Tabs alles als gelesen markiert.
     private static let dwell: TimeInterval = 1
 
     var body: some View {
         Group {
-            if app.recentEvents.isEmpty {
+            if MessagesRules.listed(app.recentEvents).isEmpty {
                 if app.state == nil {
                     NoConnectionView()
                 } else {
@@ -93,7 +92,7 @@ struct MessagesView: View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(events.enumerated()), id: \.element.id) { index, event in
                 if index > 0 { Divider().padding(.vertical, 8) }
-                MessageRow(event: event, time: event.tUtc.formatted(Self.timeStyle), unread: !store.isRead(event)) { open(event) }
+                MessageRow(event: event, time: EventRules.timeText(event.tUtc), unread: !store.isRead(event)) { open(event) }
             }
         }
     }
@@ -157,7 +156,7 @@ private struct MessageRow: View {
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(unread ? "Neu. " : "")\(severity.word): \(item.title). \(item.detail ?? "") Um \(time).")
+        .accessibilityLabel("\(unread ? "Neu. " : "")\(severity.word): \(item.title). \(item.detail ?? "") \(event.tUtc.isDeviceTimeSet ? "Um " : "")\(time).")
         .accessibilityHint(hasTarget ? "Öffnet die passende Stelle" : "")
         .accessibilityAddTraits(hasTarget ? .isButton : [])
     }

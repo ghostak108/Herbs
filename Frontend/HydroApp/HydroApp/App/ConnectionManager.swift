@@ -1,22 +1,10 @@
 import Foundation
 import Observation
 
-/// Welches Gerät die App benutzt (`@AppStorage("deviceSource")`).
-enum DeviceSource: String, CaseIterable, Identifiable {
-    case mock, device
-
-    var id: Self { self }
-
-    var title: String {
-        switch self {
-        case .mock: "Simuliertes Gerät"
-        case .device: "Echtes Gerät"
-        }
-    }
-}
-
 /// Wie weit die Verbindung zum echten Gerät ist (für die Anzeige in den Einstellungen).
 enum LinkState: Equatable {
+    /// Noch nie eingerichtet: Die App sucht nicht von allein.
+    case notSetUp
     /// Simuliertes Gerät: keine Netzwerkverbindung.
     case mock
     case searching
@@ -30,12 +18,27 @@ enum LinkState: Equatable {
     case localNetworkDenied
 }
 
+/// Alles, was der `ConnectionManager` von außen braucht. Die Vorgaben sind die echten; Tests ersetzen einzelne
+/// (`run-connection-tests.sh`), ohne Netzwerk und ohne Warten.
+struct ConnectionServices {
+    var probe: (DeviceEndpoint, TimeInterval) async -> FoundDevice? = { await DeviceDiscovery.probe($0, timeout: $1) }
+    var discover: () async -> DiscoveryResult = { await DeviceDiscovery.discover() }
+    /// Client zum Gerät; das Token fehlt beim Koppeln und bei Geräten ohne Kopplung.
+    var makeClient: (DeviceEndpoint, String?) -> any DeviceClient = { endpoint, token in
+        ESP32Client(endpoint: endpoint, tokenProvider: { token })
+    }
+    var makeMock: () -> any DeviceClient = { MockDeviceClient(autoDosingDemo: true) }
+    var cache: (String) -> SettingsCache? = { SettingsCache.forDevice($0) }
+    var now: () -> Date = { Date() }
+    var isDebugBuild = DeviceSource.isDebugBuild
+}
+
 /// Wählt zwischen Mock und echtem Gerät, findet das Gerät (Bonjour oder manuelle Adresse), koppelt es
 /// (PIN → Token im Schlüsselbund) und setzt den passenden `DeviceClient` in den `AppState`.
 @MainActor
 @Observable
 final class ConnectionManager {
-    private(set) var state: LinkState = .mock
+    private(set) var state: LinkState = .searching
     /// Fehlermeldung der letzten Kopplung (leer, wenn alles gut).
     private(set) var pairError: String?
     private(set) var isPairing = false
@@ -43,16 +46,18 @@ final class ConnectionManager {
     private let app: AppState
     private let tokens: TokenStore
     private let defaults: UserDefaults
+    private let services: ConnectionServices
     private var connectTask: Task<Void, Never>?
     private var watchdog: Task<Void, Never>?
     private var activeDevice: FoundDevice?
     private var disconnectedSince: Date?
+    /// Letzte Suche blieb leer, das bisherige Gerät gilt aber weiter: Antwortet es wieder, ist die Meldung überholt.
+    private var resumesOnContact = false
 
     /// Standardtext, wenn nichts gefunden wurde (die Einrichtung zeigt dann nur ihre Prüfliste).
     static let notFoundText = "Kein Hydro-Gerät gefunden. Ist es eingeschaltet und im selben 2,4-GHz-WLAN? Sonst die Adresse manuell eintragen."
 
     private enum Key {
-        static let source = "deviceSource"
         static let mode = "connectionMode"
         static let manualHost = "manualHost"
         static let lastEndpoint = "lastDeviceEndpoint"
@@ -60,14 +65,25 @@ final class ConnectionManager {
         static let debugDenied = "debugLocalNetworkDenied"
     }
 
-    init(app: AppState, tokens: TokenStore = TokenStore(), defaults: UserDefaults = .standard) {
+    init(app: AppState, tokens: TokenStore = TokenStore(), defaults: UserDefaults = .standard,
+         services: ConnectionServices? = nil) {
         self.app = app
         self.tokens = tokens
         self.defaults = defaults
+        self.services = services ?? ConnectionServices()
+        if source == nil { state = .notSetUp }
     }
 
-    private var source: DeviceSource {
-        DeviceSource(rawValue: defaults.string(forKey: Key.source) ?? "") ?? .mock
+    private var storedSource: DeviceSource? {
+        defaults.string(forKey: DeviceSource.storageKey).flatMap(DeviceSource.init)
+    }
+
+    /// Die geltende Quelle. Hier sitzt die Regel „kein Mock im Release“, nicht in der Oberfläche.
+    private var source: DeviceSource? {
+        ConnectionSettings.source(stored: storedSource,
+                                  mode: AppMode(rawValue: defaults.string(forKey: AppMode.storageKey) ?? "") ?? .standard,
+                                  knowsDevice: defaults.string(forKey: Key.lastEndpoint) != nil,
+                                  debug: services.isDebugBuild)
     }
 
     private var mode: ConnectionMode {
@@ -92,20 +108,35 @@ final class ConnectionManager {
     func sourceChanged() {
         connectTask?.cancel()
         activeDevice = nil
+        disconnectedSince = nil
+        resumesOnContact = false
+        let source = source
+        // Nicht mehr erlaubte Auswahl aufräumen, damit die Einstellungen dasselbe zeigen, was hier gilt.
+        if storedSource == .mock, source != .mock { defaults.set(source?.rawValue, forKey: DeviceSource.storageKey) }
         switch source {
+        case nil:
+            // Keine Suche vor der Einrichtung: Sie erklärt zuerst, wozu iOS nach dem lokalen Netzwerk fragt.
+            state = .notSetUp
+            app.replaceClient(OfflineDeviceClient(), cache: nil)
         case .mock:
             state = .mock
-            app.replaceClient(MockDeviceClient(autoDosingDemo: true), cache: nil)
+            app.replaceClient(services.makeMock(), cache: nil)
         case .device:
             app.replaceClient(OfflineDeviceClient(), cache: nil)
             connect()
         }
     }
 
+    /// Entwicklermodus verlassen: Ein dort gewähltes simuliertes Gerät gilt danach nicht mehr.
+    func modeChanged() {
+        if case .mock = state, source != .mock { sourceChanged() }
+    }
+
     /// (Neu) suchen und verbinden, z. B. nach Änderung der Adresse oder per Knopf.
     func connect() {
         guard source == .device else { return }
         connectTask?.cancel()
+        resumesOnContact = false
         state = .searching
         connectTask = Task { await performConnect() }
     }
@@ -115,15 +146,19 @@ final class ConnectionManager {
         defaults.set(ConnectionMode.manual.rawValue, forKey: Key.mode)
     }
 
-    /// Zurück aus den iOS-Einstellungen: nur bei „gesperrt“ neu versuchen (sonst läuft die Verbindung weiter).
-    func retryIfDenied() {
-        if case .localNetworkDenied = state { connect() }
+    /// App wird wieder aktiv: nach „gesperrt“ (zurück aus den iOS-Einstellungen) oder „nicht gefunden“ gleich neu
+    /// versuchen. In allen anderen Zuständen läuft die Verbindung weiter.
+    func retryWhenActive() {
+        switch state {
+        case .localNetworkDenied, .failed: connect()
+        default: break
+        }
     }
 
     // MARK: Suchen
 
     private func performConnect() async {
-        state = .searching
+        guard !Task.isCancelled else { return }   // schon überholt, bevor es losging
         var found: [FoundDevice] = []
 
         if mode == .manual {
@@ -132,8 +167,10 @@ final class ConnectionManager {
                 state = .failed("Bitte eine gültige Adresse eintragen, z. B. 192.168.1.42 oder hydro.local.")
                 return
             }
-            guard let device = await DeviceDiscovery.probe(endpoint) else {
+            guard let device = await services.probe(endpoint, 3) else {
                 if !Task.isCancelled {
+                    // Eine andere, falsche Adresse: Meldung stehen lassen, auch wenn das alte Gerät noch antwortet.
+                    resumesOnContact = endpoint == activeDevice?.endpoint
                     state = .failed("Unter \(endpoint.display) antwortet kein Hydro-Gerät. Prüfe Adresse und WLAN (2,4 GHz, selbes Netz).")
                 }
                 return
@@ -145,23 +182,24 @@ final class ConnectionManager {
             #endif
             // 1. zuletzt benutzte Adresse (schnell), 2. Bonjour, 3. `hydro.local` aus API.md
             if let last = defaults.string(forKey: Key.lastEndpoint).flatMap(DeviceEndpoint.parse),
-               let device = await DeviceDiscovery.probe(last, timeout: 2) {
+               let device = await services.probe(last, 2) {
                 found = [device]
             }
             var hint: String?
             var denied = false
             if found.isEmpty && !Task.isCancelled {
-                let result = await DeviceDiscovery.discover()
+                let result = await services.discover()
                 found = result.devices
                 hint = result.hint
                 denied = result.localNetworkDenied
             }
             if found.isEmpty && !Task.isCancelled,
-               let device = await DeviceDiscovery.probe(.defaultHost, timeout: 3) {
+               let device = await services.probe(.defaultHost, 3) {
                 found = [device]
             }
             if found.isEmpty {
                 if !Task.isCancelled {
+                    resumesOnContact = true
                     if denied { state = .localNetworkDenied; return }
                     state = .failed(hint ?? Self.notFoundText)
                 }
@@ -198,15 +236,15 @@ final class ConnectionManager {
     }
 
     private func activate(_ device: FoundDevice) {
-        let unchanged = activeDevice?.endpoint == device.endpoint && activeDevice?.id == device.id
+        let sameDevice = activeDevice?.id == device.id
+        let unchanged = sameDevice && activeDevice?.endpoint == device.endpoint
         activeDevice = device
         state = .connected(device)
         pairError = nil
         disconnectedSince = nil
         guard !unchanged else { return }
-        let token = tokens.token(for: device.id)
-        let client = ESP32Client(endpoint: device.endpoint, tokenProvider: { token })
-        app.replaceClient(client, cache: SettingsCache.forDevice(device.id))
+        let client = services.makeClient(device.endpoint, tokens.token(for: device.id))
+        app.replaceClient(client, cache: services.cache(device.id), sameDevice: sameDevice)
     }
 
     // MARK: Koppeln
@@ -219,21 +257,27 @@ final class ConnectionManager {
         isPairing = true
         pairError = nil
         defer { isPairing = false }
+        /// Wurde beim Warten ein anderes Gerät gewählt, gehört die Antwort nicht mehr auf den Bildschirm.
+        func stillWanted() -> Bool { state == .needsPairing(device) }
         do {
-            let client = ESP32Client(endpoint: device.endpoint)
+            let client = services.makeClient(device.endpoint, nil)
             let response = try await client.pair(pin: trimmed, clientName: Self.clientName)
-            guard tokens.save(response.token, for: device.id) else {
+            let saved = tokens.save(response.token, for: device.id)
+            guard stillWanted() else { return }
+            guard saved else {
                 pairError = "Das Token konnte nicht im Schlüsselbund gespeichert werden."
                 return
             }
             activate(device)
         } catch let error as DeviceError {
+            guard stillWanted() else { return }
             var text = error.germanMessage
             if error.code == "too_many_attempts", let wait = error.apiDetails?["retry_after_s"]?.int {
                 text += " Nächster Versuch in \(wait) s."
             }
             pairError = text
         } catch {
+            guard stillWanted() else { return }
             pairError = DeviceError.transport(error.localizedDescription).germanMessage
         }
     }
@@ -243,6 +287,7 @@ final class ConnectionManager {
         guard case .connected(let device) = state else { return }
         try? await app.client.unpair()
         tokens.delete(deviceId: device.id)
+        guard activeDevice == device else { return }
         activeDevice = nil
         app.replaceClient(OfflineDeviceClient(), cache: nil)
         if device.info.pairingRequired { state = .needsPairing(device) } else { activate(device) }
@@ -261,7 +306,7 @@ final class ConnectionManager {
 
     /// Alle 5 s: abgelaufenes Token erkennen, und bei längerem Ausfall neu suchen (das Gerät kann nach
     /// einem Neustart eine andere IP-Adresse haben).
-    private func watchdogTick() {
+    func watchdogTick() {
         guard source == .device else { return }
         if case .connected(let device) = state, app.lastError?.code == "unauthorized", device.info.pairingRequired {
             tokens.delete(deviceId: device.id)
@@ -270,12 +315,21 @@ final class ConnectionManager {
             state = .needsPairing(device)
             return
         }
+        // Das bisherige Gerät antwortet wieder: „nicht gefunden“ stimmt nicht mehr.
+        if resumesOnContact, let device = activeDevice, app.connection != .disconnected {
+            switch state {
+            case .failed, .localNetworkDenied:
+                resumesOnContact = false
+                state = .connected(device)
+            default: break
+            }
+        }
         switch state {
         case .connected, .failed:
             if app.connection == .disconnected {
-                let since = disconnectedSince ?? Date()
+                let since = disconnectedSince ?? services.now()
                 disconnectedSince = since
-                if Date().timeIntervalSince(since) > 20 {
+                if services.now().timeIntervalSince(since) > 20 {
                     disconnectedSince = nil
                     connect()
                 }

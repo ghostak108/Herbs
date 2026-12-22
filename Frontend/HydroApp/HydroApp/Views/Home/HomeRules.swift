@@ -60,13 +60,34 @@ nonisolated struct HomeSummary: Sendable, Equatable {
 nonisolated enum HomeRules {
     static let goodHeadline = "Deinen Kräutern geht es gut"
     static let offlineHeadline = "Gerade keine Verbindung"
-    static let offlineHint = "Du siehst den letzten bekannten Stand. Das Gerät meldet sich von selbst wieder."
+    static let offlineHint = "Das Gerät meldet sich von selbst wieder."
+
+    /// Hauptaussage, solange die Werte nicht frisch sind; `nil` bei `current` (dann sprechen die Werte selbst).
+    static func notCurrent(_ data: DataStatus) -> (headline: String, hint: String)? {
+        switch data {
+        case .current: nil
+        case .updating: ("Wird aktualisiert", "Einen Moment.")
+        case .outdated: ("Werte nicht aktuell", "Die App fragt weiter nach.")
+        case .faulty: ("Werte nicht lesbar",
+                       "Bleibt das so, starte dein Herbs neu.")
+        case .offline: (offlineHeadline, offlineHint)
+        }
+    }
+
+    /// Karte mit altem Stand: „zuletzt genug“ in neutraler Farbe statt „genug“ in Grün. Warnungen bleiben Warnungen.
+    private static func aged(_ card: HomeCard) -> HomeCard {
+        guard card.level != .unknown else { return card }
+        var old = card
+        old.word = "zuletzt \(card.word)"
+        if card.level == .good { old.level = .unknown }
+        return old
+    }
 
     /// „Stand vor 3 Min“: wie alt der letzte vom Gerät empfangene Zustand ist (nur sinnvoll ohne Verbindung).
     /// `nil`, wenn noch nie ein Zustand ankam. Uhr kommt von außen, damit die Regel testbar bleibt.
     static func staleText(since: Date?, now: Date) -> String? {
         guard let since else { return nil }
-        let seconds = max(0, Int(now.timeIntervalSince(since)))
+        let seconds = max(0, now.timeIntervalSince(since).clampedInt)
         if seconds < 60 { return "Stand von gerade eben" }
         let minutes = seconds / 60
         if minutes < 60 { return "Stand vor \(minutes) Min" }
@@ -80,7 +101,7 @@ nonisolated enum HomeRules {
     ///   - thresholds: Grenzwerte aus den Einstellungen (`nil` solange nicht geladen).
     ///   - offline: keine Verbindung zum Gerät; dann ist der Zustand „unbekannt“, nicht „gut“.
     ///   - phGuard: Sperrgrenzen der Düngung; sie haben für die pH-Karte als grüner Bereich Vorrang vor dem pH-Grenzwert (`PhRules.band`).
-    static func summary(state: DeviceState, thresholds: MetricMap<Threshold>?, offline: Bool, phGuard: PhGuard? = nil) -> HomeSummary {
+    static func summary(state: DeviceState, thresholds: MetricMap<Threshold>?, data: DataStatus, phGuard: PhGuard? = nil) -> HomeSummary {
         let cards = cardMetrics.compactMap { card(for: $0, state: state, thresholds: thresholds, phGuard: phGuard) }
 
         var items = cards.compactMap(item(from:))
@@ -95,13 +116,12 @@ nonisolated enum HomeRules {
         }
         items.sort { $0.level > $1.level }
 
-        guard let top = items.first, top.level != .good else {
-            return offline
-                ? HomeSummary(level: .unknown, headline: offlineHeadline, hint: offlineHint, cards: cards, items: [])
-                : HomeSummary(level: .good, headline: goodHeadline, hint: nil, cards: cards, items: [])
+        if let notice = notCurrent(data) {
+            return HomeSummary(level: .unknown, headline: notice.headline, hint: notice.hint, cards: cards.map(aged),
+                               items: items.filter { $0.level != .good })
         }
-        if offline {
-            return HomeSummary(level: .unknown, headline: offlineHeadline, hint: offlineHint, cards: cards, items: items)
+        guard let top = items.first, top.level != .good else {
+            return HomeSummary(level: .good, headline: goodHeadline, hint: nil, cards: cards, items: [])
         }
         // `unknown`-Punkte (Sensor ohne Wert) zeigen wir als Hinweis, nicht als Alarm.
         let level: HomeLevel = top.level == .unknown ? .notice : top.level

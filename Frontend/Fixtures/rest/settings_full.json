@@ -1,0 +1,115 @@
+{
+  "settings_rev": 7,
+  "device_name": "Herbs",
+  "timezone": "Europe/Berlin",
+  "thresholds": {
+    "air_temp_C": {
+      "min": 15,
+      "max": 32
+    },
+    "air_humidity_pct": {
+      "min": 30,
+      "max": 85
+    },
+    "water_temp_C": {
+      "min": 16,
+      "max": 26
+    },
+    "ec_mS_cm": {
+      "min": 1.0,
+      "max": 1.8
+    },
+    "ph": {
+      "min": null,
+      "max": null
+    },
+    "level_pct": {
+      "min": 20,
+      "max": null
+    },
+    "lux": {
+      "min": null,
+      "max": null
+    },
+    "air_pressure_hpa": {
+      "min": null,
+      "max": null
+    },
+    "water_level_pct": {
+      "min": null,
+      "max": null
+    }
+  },
+  "dosing": {
+    "steps_per_ml": 140,
+    "calibration_source": "factory",
+    "fertilizer_name": "Herbs-Dünger",
+    "factory_steps_per_ml": 140,
+    "max_single_ml": 5,
+    "max_per_hour_ml": 15,
+    "min_interval_s": 60,
+    "require_circulation": true
+  },
+  "hard_limits": {
+    "max_single_ml": 10,
+    "max_per_hour_ml": 30,
+    "max_per_day_ml": 60,
+    "max_run_s": 15,
+    "max_calibration_steps": 5000
+  },
+  "schedules": {
+    "circulation": [
+      {
+        "id": "c1",
+        "enabled": true,
+        "days": [
+          "mon",
+          "tue",
+          "wed",
+          "thu",
+          "fri",
+          "sat",
+          "sun"
+        ],
+        "start_local": "06:00",
+        "end_local": "21:00",
+        "cycle": {
+          "on_s": 900,
+          "off_s": 4500
+        }
+      }
+    ],
+    "dosing": [
+      {
+        "id": "d1",
+        "enabled": true,
+        "days": [
+          "mon",
+          "wed",
+          "fri"
+        ],
+        "time_local": "08:00",
+        "volume_ml": 2.0
+      }
+    ]
+  },
+  "logging": {
+    "interval_s": 10
+  },
+  "auto_dosing": {
+    "enabled": true,
+    "target_ec_mS_cm": 1.3,
+    "band_mS_cm": 0.1,
+    "dose_ml": 1.0,
+    "mix_wait_s": 120,
+    "max_doses_per_hour": 6,
+    "max_ml_per_day": 20
+  },
+  "ph_guard": {
+    "min": 5.0,
+    "max": 7.0
+  },
+  "climate_control": {
+    "enabled": true
+  }
+}

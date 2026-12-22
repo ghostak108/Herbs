@@ -1,30 +1,5 @@
 import SwiftUI
 
-/// Wie die App das Gerät findet (`ConnectionManager`, Phase 7).
-enum ConnectionMode: String, CaseIterable, Identifiable {
-    case automatic, manual
-
-    var id: Self { self }
-
-    var title: String {
-        switch self {
-        case .automatic: "Automatisch (Bonjour)"
-        case .manual: "Manuelle Adresse"
-        }
-    }
-}
-
-enum ConnectionSettings {
-    /// Simuliertes Gerät nur im Entwicklermodus oder in Debug-Builds. Sonst zurück auf das echte Gerät.
-    static func mockAllowed(_ mode: AppMode) -> Bool {
-        #if DEBUG
-        true
-        #else
-        mode == .developer
-        #endif
-    }
-}
-
 /// Unterseite „Verbindung“: Quelle, Gerät finden, Koppeln. Läuft auch ohne Geräteeinstellungen.
 struct ConnectionPage: View {
     @Environment(SettingsModel.self) private var model
@@ -35,7 +10,7 @@ struct ConnectionPage: View {
     #if DEBUG
     @AppStorage("debugLocalNetworkDenied") private var debugDenied = false
     #endif
-    @AppStorage("deviceSource") private var deviceSource: DeviceSource = .mock
+    @AppStorage(DeviceSource.storageKey) private var deviceSource = DeviceSource.preset
     @AppStorage(AppMode.storageKey) private var appMode: AppMode = .standard
     @AppStorage(SetupRules.doneKey) private var setupDone = false
 
@@ -56,7 +31,9 @@ struct ConnectionPage: View {
                 .onChange(of: deviceSource) { link?.sourceChanged() }
             }
 
-            if deviceSource == .device {
+            if link?.state == .notSetUp {
+                Label("Noch kein Gerät eingerichtet.", systemImage: "leaf").font(.callout)
+            } else if deviceSource == .device {
                 Picker("Gerät finden", selection: $connectionMode) {
                     ForEach(ConnectionMode.allCases) { Text($0.title).tag($0) }
                 }
@@ -92,7 +69,7 @@ struct ConnectionPage: View {
     private var linkStatus: some View {
         if let link {
             switch link.state {
-            case .mock:
+            case .mock, .notSetUp:
                 EmptyView()
             case .searching:
                 HStack { ProgressView().controlSize(.small); Text("Suche das Gerät …") }

@@ -41,7 +41,7 @@ let fixtures: [String: Check] = [
         check(s.measurements.ph == nil, "ph ist nil")
         check(s.autoDosing == nil, "ältere Geräte: kein auto_dosing")
         check(s.sensorStatus[.ph] == .notInstalled, "ph not_installed")
-        check(s.measurements.waterTempC == 21.0 && s.measurements.lux == 12000, "Messwerte")
+        check(s.measurements.waterTempC == 26.4 && s.measurements.lux == 12000, "Messwerte")
         check(s.actuators.circulation.mode == .auto && s.actuators.circulation.reason == .schedule, "Pumpe")
         check(s.actuators.dosing.jobId == nil && s.actuators.dosing.calibrated, "Dosierung")
         check(s.alarms.count == 1 && s.alarms[0].code == "water_temp_C_high" && s.alarms[0].limit == 26.0, "Alarm")
@@ -53,7 +53,9 @@ let fixtures: [String: Check] = [
         check(s.sensorStatus[.airTempC] == .error && s.sensorStatus[.ecMsCm] == .missing && s.sensorStatus[.lux] == .stale, "Status")
         check(s.timeSource == .none && !s.timeValid, "Zeit ungültig")
         check(s.actuators.circulation.mode == .failsafe && s.actuators.dosing.state == .blocked, "Failsafe/blocked")
-        check(s.alarms.last?.code == "something_new_in_v1_5" && s.alarms.last?.severity == .unknown, "unbekannter Alarm")
+        check(!s.actuators.circulation.on && s.actuators.circulation.reason == .dryRunProtection, "leerer Tank geht vor Failsafe")
+        check(s.actuators.dosing.jobId == nil, "job_id nur bei running")
+        check(s.alarms.last?.code == "something_unknown" && s.alarms.last?.severity == .unknown, "unbekannter Alarm")
     },
     "rest/history.json": model(HistoryResponse.self) { h in
         check(h.resS == 300 && h.points.count == 2 && h.fields == ["water_temp_C", "ec_mS_cm"], "history Kopf")
@@ -62,6 +64,7 @@ let fixtures: [String: Check] = [
     },
     "rest/events.json": model(EventsResponse.self) { e in
         check(e.events.count == 1 && e.events[0].type == "dosing_finished", "Ereignis")
+        check(e.events[0].eventId == "e-000118", "v1.5: Ereigniskennung")
         check(e.events[0].data["dosed_ml"]?.double == 2.0 && e.events[0].data["aborted"]?.bool == false, "Ereignisdaten")
     },
     "rest/settings.json": model(DeviceSettings.self) { s in
@@ -73,6 +76,7 @@ let fixtures: [String: Check] = [
         check(s.schedules.circulation[0].days.count == 7 && s.schedules.dosing[0].days == [.mon, .wed, .fri], "Zeitpläne")
         check(s.schedules.circulation[0].cycle == nil, "ältere Geräte ohne cycle = Dauerbetrieb im Fenster")
         check(s.logging.intervalS == 10, "Logging")
+        check(s.hardLimits.maxPerDayMl == nil && s.hardLimits.maxRunS == nil, "älteres Gerät ohne v1.5-Grenzen")
     },
     "rest/settings_user_calibration.json": model(DeviceSettings.self) { s in
         check(s.dosing.calibrationSource == .user && s.dosing.stepsPerMl == 152.5 && s.dosing.fertilizerName == "Mein Dünger", "v1.3: Nutzerkalibrierung")
@@ -133,13 +137,14 @@ let fixtures: [String: Check] = [
         if case .event(let e) = m.payload { check(e.data["job_id"]?.string == "d-0043", "dosing_finished") } else { check(false, "event erwartet") }
     },
     "rest/settings_auto.json": model(DeviceSettings.self) { s in
-        check(s.autoDosing?.isComplete == true && s.autoDosing?.targetEcMsCm == 1.8 && s.autoDosing?.mixWaitS == 120, "auto_dosing gelesen")
+        check(s.autoDosing?.isComplete == true && s.autoDosing?.targetEcMsCm == 1.3 && s.autoDosing?.mixWaitS == 120, "auto_dosing gelesen")
         check(s.phGuard == PhGuard(min: 5.0, max: 7.0), "ph_guard gelesen")
     },
     "rest/state_auto.json": model(DeviceState.self) { s in
         check(s.measurements.ph == 6.1 && s.sensorStatus[.ph] == .ok, "pH mit Wert")
         check(s.autoDosing?.state == .waitingMix && s.autoDosing?.reason == nil && s.autoDosing?.nextCheckUtc != nil, "waiting_mix")
         check(s.autoDosing?.dosedTodayMl == 7.0 && s.autoDosing?.lastDoseUtc != nil, "heute / zuletzt")
+        check(s.actuators.dosing.dosedTodayMl == s.autoDosing?.dosedTodayMl, "Tagesmenge an beiden Stellen gleich")
     },
     "rest/state_climate.json": model(DeviceState.self) { s in
         check(s.measurements.airPressureHpa == 1013.2 && s.sensorStatus[.airPressureHpa] == .ok, "v1.4: Luftdruck mit Wert")
@@ -149,6 +154,7 @@ let fixtures: [String: Check] = [
     },
     "rest/state_climate_blocked.json": model(DeviceState.self) { s in
         check(s.climate?.state == .blocked && s.climate?.reason == .dryRunProtection, "climate blocked (dry_run_protection)")
+        check(!s.actuators.circulation.on && s.actuators.circulation.reason == .dryRunProtection && s.alarms[0].code == "level_empty", "leerer Tank: Pumpe aus, Alarm")
     },
     "rest/state_climate_sensor_error.json": model(DeviceState.self) { s in
         check(s.measurements.airPressureHpa == nil && s.sensorStatus[.airPressureHpa] == .error, "Sensor ausgefallen: Wert nil, Status error")
@@ -181,6 +187,49 @@ let fixtures: [String: Check] = [
     "ws/event_failsafe_entered.json": model(WSMessage.self) { m in
         if case .event(let e) = m.payload { check(e.data.isEmpty, "failsafe_entered ohne Daten") } else { check(false, "event erwartet") }
     },
+    // API v1.5
+    "rest/state_full.json": model(DeviceState.self) { s in
+        check(s.actuators.circulation.mode == .off && s.actuators.circulation.remainingS == 2700, "v1.5: Restdauer der Pause")
+        check(s.sensorStatus[.ecMsCm] == .outOfRange && s.measurements.ecMsCm == 2.0, "v1.5: EC über Messbereich, Wert bleibt")
+        check(s.autoDosing?.reason == .outOfRange && s.climate != nil, "alle optionalen Zustände vorhanden")
+        check(Metric.allCases.allSatisfy { s.measurements[$0] != nil && s.sensorStatus[$0] != nil }, "alle Messgrößen vorhanden")
+    },
+    "rest/settings_full.json": model(DeviceSettings.self) { s in
+        check(s.hardLimits.maxPerDayMl == 60 && s.hardLimits.maxRunS == 15, "v1.5: Tages- und Laufzeitgrenze")
+        check(s.thresholds[.ecMsCm]?.max == 1.8, "EC-Obergrenze im Messbereich")
+        check(s.autoDosing != nil && s.phGuard != nil && s.climateControl != nil && s.schedules.circulation[0].cycle != nil && s.dosing.factoryStepsPerMl != nil, "alle optionalen Einstellungen vorhanden")
+        check(Metric.allCases.allSatisfy { s.thresholds[$0] != nil }, "Schwellen für alle Messgrößen")
+    },
+    "rest/control_circulation_pause.json": { data in
+        let request = try APICoding.decoder().decode(ControlRequest.self, from: data)
+        check(request.command == .circulationSet(.off) && request.durationS == 1800, "v1.5: Pause mit Dauer")
+        let expected = try APICoding.decoder().decode(JSONValue.self, from: data)
+        let sent = try JSONValue(encoding: request)
+        check(sent == expected, "Pause wird exakt so gesendet")
+        let plain = try JSONValue(encoding: ControlRequest(requestId: "x", command: .circulationSet(.off)))
+        check(plain["duration_s"] == nil, "ohne Dauer kein Feld im JSON")
+        let on = try JSONValue(encoding: ControlRequest(requestId: "x", command: .circulationSet(.on), durationS: 60))
+        check(on["duration_s"] == nil, "Dauer nur bei off")
+    },
+    "rest/control_circulation_pause_response.json": model(ControlResponse.self) { check($0.circulation?.mode == .off && $0.circulation?.remainingS == 1800, "Ack mit Restdauer") },
+    "rest/control_dosing_calibrate_response.json": model(ControlResponse.self) { check($0.jobId == "d-0044" && $0.estimatedDurationS == 20 && $0.volumeMl == nil, "Kalibrierlauf ohne volume_ml") },
+    "ws/event_dosing_started.json": model(WSMessage.self) { m in
+        if case .event(let e) = m.payload { check(e.type == "dosing_started" && e.data["volume_ml"]?.double == 2.5, "dosing_started") } else { check(false, "event erwartet") }
+    },
+    "ws/event_dosing_aborted.json": model(WSMessage.self) { m in
+        if case .event(let e) = m.payload { check(e.eventId == "e-000129" && e.data["aborted"]?.bool == true && e.data["reason"]?.string == "tank_empty", "Abbruch mit Grund") } else { check(false, "event erwartet") }
+    },
+    "ws/event_alarm_cleared.json": model(WSMessage.self) { m in
+        if case .event(let e) = m.payload { check(e.data["code"]?.string == "water_temp_C_high", "alarm_cleared") } else { check(false, "event erwartet") }
+    },
+    "ws/event_circulation_changed.json": model(WSMessage.self) { m in
+        if case .event(let e) = m.payload { check(e.data["on"]?.bool == true && e.data["reason"]?.string == "manual", "circulation_changed") } else { check(false, "event erwartet") }
+    },
+    "ws/event_failsafe_left.json": model(WSMessage.self) { m in
+        if case .event(let e) = m.payload { check(e.type == "failsafe_left" && e.data.isEmpty, "failsafe_left") } else { check(false, "event erwartet") }
+    },
+    "errors/dosing_too_soon.json": model(APIErrorBody.self) { check($0.error.details?["retry_after_s"]?.int == 42, "Wartezeit") },
+    "errors/dosing_limit_reached_day.json": model(APIErrorBody.self) { check($0.error.details?["window"]?.string == "day" && $0.error.details?["limit_ml"]?.double == 60, "Tagesgrenze") },
     "ws/ping.json": model(WSMessage.self) { check($0.payload == .ping, "ping") },
     "ws/pong.json": model(WSMessage.self) { check($0.payload == .pong, "pong") },
     "ws/unknown_type.json": model(WSMessage.self) { check($0.payload == .unknown(type: "diagnostics"), "unbekannter Typ wird ignoriert") },
@@ -468,6 +517,14 @@ do {
 }
 
 // MARK: 3. Live-Kanal
+
+print("Große Zahlen (APPN-11)")
+for number in [1e20, -1e20, 9.3e18, Double.infinity, -Double.infinity, .nan] {
+    check(JSONValue.number(number).int == nil, "\(number): keine Ganzzahl statt Absturz")
+    _ = number.clampedInt + 30
+}
+check(JSONValue.number(7.9).int == 7 && JSONValue.number(-7.9).int == -7, "Nachkommastellen fallen weg wie bisher")
+check(1e20.clampedInt == 1_000_000_000_000_000 && Double.nan.clampedInt == 0 && 12.7.clampedInt == 12, "Begrenzte Umwandlung")
 
 print("3. Live-Kanal")
 do {

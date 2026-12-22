@@ -64,18 +64,40 @@ nonisolated struct DeviceEvent: Codable, Sendable, Equatable, Identifiable {
     var tUtc: Date
     var type: String
     var data: [String: JSONValue]
+    /// Optional (v1.5): Kennung vom Gerät (JSON-Feld `id`), eindeutig auch über Neustarts.
+    var eventId: String?
 
-    var id: String { "\(type)@\(tUtc.timeIntervalSince1970)" }
+    /// Kennung vom Gerät. Ältere Firmware schickt keine: dann Typ, Zeit und Alarmcode oder Auftrag, denn Zeitstempel
+    /// haben nur Sekundenauflösung und zwei Alarme derselben Sekunde wären sonst dieselbe Meldung.
+    var id: String {
+        if let eventId, !eventId.isEmpty { return eventId }
+        let subject = data["code"]?.string ?? data["job_id"]?.string ?? ""
+        return "\(type)@\(tUtc.timeIntervalSince1970)#\(subject)"
+    }
+
+    /// Führt nachgeladene mit bekannten Ereignissen zusammen: jede Kennung einmal, neueste zuerst, höchstens `limit`.
+    /// Ereignisse ohne gültige Uhrzeit stehen vorn: `GET /events` liefert sie nicht nach, sie dürfen nicht herausfallen.
+    static func merged(_ known: [DeviceEvent], with loaded: [DeviceEvent], limit: Int) -> [DeviceEvent] {
+        var seen = Set<String>()
+        let unique = (loaded + known).filter { seen.insert($0.id).inserted }
+        let undated = unique.filter { !$0.tUtc.isDeviceTimeSet }
+        let dated = unique.filter(\.tUtc.isDeviceTimeSet).enumerated()
+            .sorted { ($1.element.tUtc, $0.offset) < ($0.element.tUtc, $1.offset) }   // gleiche Sekunde: Reihenfolge bleibt
+            .map(\.element)
+        return Array((undated + dated).prefix(limit))
+    }
 
     enum CodingKeys: String, CodingKey {
         case tUtc = "t_utc"
         case type, data
+        case eventId = "id"
     }
 
-    init(tUtc: Date, type: String, data: [String: JSONValue] = [:]) {
+    init(tUtc: Date, type: String, data: [String: JSONValue] = [:], eventId: String? = nil) {
         self.tUtc = tUtc
         self.type = type
         self.data = data
+        self.eventId = eventId
     }
 
     init(from decoder: Decoder) throws {
@@ -83,6 +105,7 @@ nonisolated struct DeviceEvent: Codable, Sendable, Equatable, Identifiable {
         tUtc = try c.decode(Date.self, forKey: .tUtc)
         type = try c.decode(String.self, forKey: .type)
         data = try c.decodeIfPresent([String: JSONValue].self, forKey: .data) ?? [:]
+        eventId = try c.decodeIfPresent(String.self, forKey: .eventId)
     }
 }
 

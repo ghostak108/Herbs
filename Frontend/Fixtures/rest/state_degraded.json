@@ -1,8 +1,8 @@
 {
-  "time_utc": "1970-01-01T00:00:12Z",
+  "time_utc": "1970-01-01T00:05:12Z",
   "time_source": "none",
   "time_valid": false,
-  "uptime_s": 12,
+  "uptime_s": 312,
   "measurements": {
     "air_temp_C": null,
     "air_humidity_pct": 48.0,
@@ -24,13 +24,15 @@
     "future_metric": "ok"
   },
   "actuators": {
-    "circulation": { "on": true, "mode": "failsafe", "reason": "failsafe", "since_utc": "1970-01-01T00:00:05Z" },
-    "dosing": { "state": "blocked", "job_id": "d-0042", "remaining_ml": 0, "dosed_last_hour_ml": 15.0, "dosed_today_ml": 15.0, "calibrated": true }
+    "circulation": { "on": false, "mode": "failsafe", "reason": "dry_run_protection", "since_utc": "1970-01-01T00:00:06Z" },
+    "dosing": { "state": "blocked", "job_id": null, "remaining_ml": 0, "dosed_last_hour_ml": 15.0, "dosed_today_ml": 15.0, "calibrated": true }
   },
   "alarms": [
-    { "code": "failsafe_active", "severity": "critical", "since_utc": "1970-01-01T00:00:05Z" },
-    { "code": "level_empty", "severity": "critical", "since_utc": "1970-01-01T00:00:06Z", "value": 0, "limit": 20 },
-    { "code": "something_new_in_v1_5", "severity": "alert", "since_utc": "1970-01-01T00:00:07Z" }
+    { "code": "failsafe_active", "severity": "critical", "since_utc": "1970-01-01T00:02:00Z" },
+    { "code": "time_not_set", "severity": "warning", "since_utc": "1970-01-01T00:02:00Z" },
+    { "code": "dosing_limit_reached", "severity": "warning", "since_utc": "1970-01-01T00:00:06Z", "value": 15.0, "limit": 15.0 },
+    { "code": "level_empty", "severity": "critical", "since_utc": "1970-01-01T00:00:06Z", "value": 0 },
+    { "code": "something_unknown", "severity": "alert", "since_utc": "1970-01-01T00:00:07Z" }
   ],
   "device": { "wifi_rssi_dBm": -82, "ip": "192.168.1.42", "sd_ok": false, "sd_free_MB": 0, "heap_free_kB": 98, "new_device_field": true },
   "new_top_level_field": "wird ignoriert"

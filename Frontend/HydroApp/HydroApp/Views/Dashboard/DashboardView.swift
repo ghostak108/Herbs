@@ -37,11 +37,13 @@ struct DashboardView: View {
     }
 
     private func content(_ state: DeviceState) -> some View {
-        let offline = app.connection == .disconnected
+        let current = app.dataStatus == .current
         return ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                ConnectionBanner(connection: app.connection, state: state, lastDataAt: app.lastDataAt, deviceName: app.settings?.deviceName ?? app.deviceInfo?.deviceName)
+                ConnectionBanner(connection: app.connection, isSimulated: app.isSimulated, status: app.dataStatus,
+                                 cause: app.lastError?.germanMessage, state: state, lastDataAt: app.lastDataAt, deviceName: app.settings?.deviceName ?? app.deviceInfo?.deviceName)
 
+                Group {
                 AlarmSection(alarms: state.alarms)
 
                 BalancedGrid(minWidth: tileMinWidth) {
@@ -54,7 +56,7 @@ struct DashboardView: View {
                                 value: state.measurements[metric],
                                 status: state.sensorStatus[metric],
                                 threshold: app.settings?.thresholds[metric],
-                                alarms: state.alarms),
+                                alarms: state.alarms).asOf(app.dataStatus),
                             levelMode: levelMode,
                             threshold: app.settings?.thresholds[metric])
                     }
@@ -67,11 +69,12 @@ struct DashboardView: View {
                 }
 
                 DeviceFooter(state: state)
+                }
+                // Nicht frisch: nur der letzte Stand, deshalb abgeblendet. Die Anzeige darüber sagt, warum.
+                .opacity(current ? 1 : 0.55)
             }
             .padding()
-            // Ohne Verbindung sind die Werte nur der letzte Stand: abblenden.
-            .opacity(offline ? 0.55 : 1)
-            .animation(.default, value: offline)
+            .animation(.default, value: current)
         }
         .background(HerbsColors.paper)
     }
@@ -80,30 +83,40 @@ struct DashboardView: View {
 /// Verbindungsstatus mit Hinweis auf den Stand der Daten.
 private struct ConnectionBanner: View {
     let connection: ConnectionStatus
+    let isSimulated: Bool
+    let status: DataStatus
+    /// Technische Ursache, nur bei „gestört“ gezeigt (das Dashboard gehört zum Entwicklermodus).
+    let cause: String?
     let state: DeviceState
     let lastDataAt: Date?
     let deviceName: String?
 
     private var tint: Color {
         switch connection {
+        case .live where isSimulated: HydroColors.indigo
         case .live: .green
-        case .restOnly: .orange
+        case .restOnly, .faulty: .orange
         case .disconnected: .red
         }
     }
 
     private var text: String {
-        switch connection {
-        case .live: "Live verbunden"
-        case .restOnly: "Nur REST: Werte aktualisieren alle 5 s"
-        case .disconnected: "Getrennt: letzter bekannter Stand"
+        if status == .updating { return "Werte werden aktualisiert" }
+        if status == .outdated { return "Verbunden, aber keine neuen Werte" }
+        return switch connection {
+        case .live: isSimulated ? "Simuliertes Gerät, keine echten Werte" : "Live verbunden"
+        case .restOnly: (isSimulated ? "Simuliert, nur" : "Nur") + " REST: Werte aktualisieren alle 5 s"
+        case .faulty: (isSimulated ? "Simuliert, gestört" : "Gestört") + ": Zustand nicht lesbar, letzter bekannter Stand"
+        case .disconnected: (isSimulated ? "Simuliert, getrennt" : "Getrennt") + ": letzter bekannter Stand"
         }
     }
 
     private var symbol: String {
         switch connection {
+        case .live where isSimulated: "wand.and.stars"
         case .live: "dot.radiowaves.left.and.right"
         case .restOnly: "network"
+        case .faulty: "exclamationmark.triangle"
         case .disconnected: "wifi.slash"
         }
     }
@@ -130,10 +143,11 @@ private struct ConnectionBanner: View {
                 }
             }
             // E4: Ohne Verbindung genügt „Stand vor X Min“; die Uhrzeit des letzten Zustands würde es doppelt sagen.
-            if connection == .disconnected {
+            if status != .current {
                 StaleLabel(since: lastDataAt)
+                if status == .faulty { Text(cause ?? "Es kommen keine Zustände mehr an.").font(.caption).foregroundStyle(.secondary) }
             } else {
-                Text("Stand: \(state.timeUtc.formatted(date: .omitted, time: .standard))")
+                Text("Stand: \(EventRules.timeText(state.timeUtc, seconds: true))")
                     .font(.caption).foregroundStyle(.secondary)
             }
             if !state.timeValid {

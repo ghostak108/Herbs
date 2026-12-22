@@ -7,7 +7,7 @@
     "air_temp_C": 22.4,
     "air_humidity_pct": 55.1,
     "lux": 12000,
-    "water_temp_C": 21.0,
+    "water_temp_C": 26.4,
     "ec_mS_cm": 1.62,
     "ph": 6.1,
     "level_pct": 78
@@ -26,14 +26,14 @@
       "on": true,
       "mode": "auto",
       "reason": "schedule",
-      "since_utc": "2026-12-14T06:00:00Z"
+      "since_utc": "2026-12-14T05:00:00Z"
     },
     "dosing": {
       "state": "idle",
       "job_id": null,
       "remaining_ml": 0,
       "dosed_last_hour_ml": 2.0,
-      "dosed_today_ml": 6.0,
+      "dosed_today_ml": 7.0,
       "calibrated": true
     }
   },

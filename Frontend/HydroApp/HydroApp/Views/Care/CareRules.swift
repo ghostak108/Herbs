@@ -150,7 +150,7 @@ nonisolated enum CareRules {
 
     /// Zeitpunkt für „nächster Lauf“: „in 12 Minuten“, „heute um 18:00 Uhr“, „morgen um 6:00 Uhr“, sonst mit Wochentag.
     static func whenText(_ target: Date, now: Date, timeZone: TimeZone) -> String {
-        let seconds = Int(target.timeIntervalSince(now))
+        let seconds = target.timeIntervalSince(now).clampedInt
         if seconds < 60 { return "gleich" }
         if seconds < 90 * 60 { return "in \(max(1, (seconds + 30) / 60)) Minuten" }
         let cal = CirculationPlan.calendar(timeZone)

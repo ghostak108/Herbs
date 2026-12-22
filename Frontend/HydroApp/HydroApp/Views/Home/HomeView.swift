@@ -13,7 +13,7 @@ struct HomeView: View {
         Group {
             if let state = app.state {
                 content(HomeRules.summary(state: state, thresholds: app.settings?.thresholds,
-                                          offline: app.connection == .disconnected, phGuard: app.settings?.phGuard),
+                                          data: app.dataStatus, phGuard: app.settings?.phGuard),
                         state: state)
             } else {
                 NoConnectionView()
@@ -58,7 +58,7 @@ struct HomeView: View {
 
     private func pageContent(_ summary: HomeSummary, state: DeviceState, top: CGFloat, bottom: CGFloat, page: CGFloat) -> some View {
         VStack(spacing: 0) {
-                hero(summary, bottomInset: bottom).frame(height: page)
+                hero(summary, topInset: top, bottomInset: bottom).frame(height: page)
 
                 VStack(spacing: 16) {
                     StageLink(title: "Zur Bühne", symbol: "chevron.compact.up", toValues: false, navigator: navigator)
@@ -122,10 +122,11 @@ struct HomeView: View {
     /// Seite 1: Bühne (Verlauf, Dekor, Pflanze) füllt den Bildschirm, das Papier-Kärtchen überlappt ihren unteren Rand,
     /// darunter der Hinweis zum Weiterwischen. Die Bühne ist Dekor (für VoiceOver verborgen); die Hauptaussage steht als
     /// ein Element im Kärtchen.
-    private func hero(_ summary: HomeSummary, bottomInset: CGFloat) -> some View {
+    private func hero(_ summary: HomeSummary, topInset: CGFloat, bottomInset: CGFloat) -> some View {
         VStack(spacing: 0) {
             PlantHero(mood: summary.level, bottomReserve: Self.cardOverlap + 8)
-                .frame(maxHeight: .infinity)
+                // Mindesthöhe: Das Kärtchen rutscht auch bei größter Schrift nie unter die Leiste.
+                .frame(minHeight: topInset + Self.cardOverlap, maxHeight: .infinity)
 
             VStack(spacing: 8) {
                 Text(summary.headline)
@@ -143,7 +144,7 @@ struct HomeView: View {
                         .multilineTextAlignment(.center)
                         .frame(maxWidth: .infinity)
                 }
-                if app.connection == .disconnected { StaleLabel(since: app.lastDataAt).frame(maxWidth: .infinity) }
+                if app.dataStatus != .current { StaleLabel(since: app.lastDataAt).multilineTextAlignment(.center).frame(maxWidth: .infinity) }
             }
             .padding(14)
             .background(HerbsColors.paper, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
@@ -152,10 +153,13 @@ struct HomeView: View {
             .padding(.horizontal, 12)
             .padding(.top, -Self.cardOverlap)
             .frame(maxWidth: 720)
+            // Die Aussage geht vor: Bei wenig Platz (große Schrift, langer Hinweis) wird die Pflanze kleiner, nicht der Text gekürzt.
+            .layoutPriority(1)
             .staggeredAppear(index: 0)
 
             StageLink(title: "Werte ansehen", symbol: "chevron.compact.down", toValues: true, navigator: navigator)
                 .padding(.top, 4).padding(.bottom, bottomInset)
+                .layoutPriority(2)
         }
     }
 

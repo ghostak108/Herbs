@@ -13,7 +13,7 @@
 
 **🌱 Laufendes Projekt – ich arbeite aktiv daran. Dieses Repo wird regelmäßig mit dem neuesten Stand aktualisiert.**
 
-*Letztes Update: 18. Dezember 2026*
+*Letztes Update: 22. Dezember 2026*
 
 </div>
 
@@ -30,20 +30,20 @@ Entscheidungen, die das Projekt prägen:
 - **Vollautomatisch:** Zeitpläne und Düngeregelung laufen **auf dem ESP32**, also auch dann, wenn die App aus ist.
 - **Lokal statt Cloud:** Die App spricht direkt mit dem Gerät im Heimnetz (`hydro.local`). Kein Konto, kein Cloud-Zwang.
 - **Sicherheit in der Firmware:** Dosiergrenzen werden auf dem Gerät erzwungen, nicht nur in der App.
-- **Ultra-Budget-Hardware:** 5 V über USB-C, Gesamtkosten grob 40–80 €. Alle Teile werden selbst 3D-gedruckt, nur Schläuche und Elektronik werden gekauft.
+- **Günstige Hardware:** 5 V aus einem fertigen Netzteil und gängige Einzelteile, Preise in der [Stückliste](hardware/Stueckliste.csv). Die Mechanik wird selbst 3D-gedruckt, nur Schläuche und Elektronik werden gekauft.
 
 ## Wo steht das Projekt?
 
 | Bereich | Stand | Details |
 |---|---|---|
-| 📱 **iOS-/macOS-App** | 🟢 weit fortgeschritten | läuft gegen einen Mock, Qualitätsrunde (Plan Q) läuft |
-| 🔌 **API-Vertrag App ↔ ESP32** | 🟢 v1.2 steht | [docs/API.md](docs/API.md) |
-| ⚡ **Elektronik-Entwurf** | 🟡 Entwurf, ungeprüft | [Schaltbild](hardware/Elektrik-Architektur.drawio) · [Stückliste](hardware/Stueckliste.csv) · [docs/HARDWARE.md](docs/HARDWARE.md) |
-| 🧩 **CAD (Onshape)** | 🟡 erste Teile | [FeatureScript/](FeatureScript/) |
-| 🧠 **ESP32-Firmware** | ⚪ geplant, noch nicht begonnen | [docs/FIRMWARE-WORKFLOW.md](docs/FIRMWARE-WORKFLOW.md) |
+| 📱 **iOS-/macOS-App** | 🟢 weit fortgeschritten | alle Bildschirme stehen, auf dem iPhone gegen ein Fake-Gerät im WLAN getestet, noch nie mit der echten Anlage verbunden |
+| 🔌 **API-Vertrag App ↔ ESP32** | 🟢 v1.5 steht, Verhalten in Störfällen festgelegt | [docs/API.md](docs/API.md) |
+| ⚡ **Elektronik-Entwurf** | 🟡 Pins und Teile gegen Datenblätter geprüft, noch nichts aufgebaut | [Schaltbild](hardware/Elektrik-Architektur.drawio) · [Stückliste](hardware/Stueckliste.csv) · [docs/HARDWARE.md](docs/HARDWARE.md) |
+| 🧩 **CAD und 3D-Druck** | 🟡 erster Turm gedruckt, neuer Tank und Elektronikbox in Planung | [FeatureScript/](FeatureScript/) (ältere Entwürfe) |
+| 🧠 **ESP32-Firmware** | 🟡 begonnen: Grundgerüst, Zeitpläne und Zeitzone, 39 Tests am Mac, noch nicht auf dem Board | [docs/FIRMWARE-WORKFLOW.md](docs/FIRMWARE-WORKFLOW.md) |
 | 💧 **Aufbau und Test mit Wasser** | ⚪ wartet auf die Hardware | [ROADMAP.md](ROADMAP.md) |
 
-> **Ehrlich gesagt:** Die App wurde bewusst *vor* der Hardware gebaut und läuft aktuell gegen ein simuliertes Gerät. Hardwarewerte (Pumpenstrom, Förderrate, Pinbelegung) sind noch **Annahmen**, keine Messwerte. Das steht auch so in der Doku.
+> **Ehrlich gesagt:** Die App wurde bewusst *vor* der Hardware gebaut und läuft aktuell gegen ein simuliertes Gerät. Hardwarewerte stammen aus Datenblättern, Rechnungen oder sind **Annahmen**. Gemessen ist noch nichts. Das steht auch so in der Doku.
 
 ## Die App
 
@@ -67,6 +67,7 @@ Native **SwiftUI**-App für iPhone und Mac, ohne Fremdpakete.
 - **Klima und Licht:** Karten „Luft“ (Temperatur, Feuchte) und „Licht“ mit Verlaufskurven, sichtbar nur, wenn das Gerät den Sensor meldet.
 - **Verläufe** mit Swift Charts und Downsampling (LTTB) für flüssige Diagramme auch bei langen Zeiträumen.
 - **Ereignisse und Meldungen** in einfacher Sprache.
+- **Ehrliche Anzeige:** Veraltete oder unlesbare Messwerte erscheinen nie als „live“. Auf dem Startbildschirm steht dann „zuletzt genug“ statt eines grünen Hakens.
 - **Verbindung:** Bonjour-Suche, REST und WebSocket, Kopplung per PIN mit Bearer-Token im Schlüsselbund.
 - **Barrierefreiheit:** Dunkelmodus, größte Dynamic-Type-Stufe, geprüfte Kontraste.
 
@@ -89,28 +90,30 @@ flowchart LR
 
 Die App greift ausschließlich über das Protokoll `DeviceClient` auf das Gerät zu. Dadurch lassen sich Mock und echter `ESP32Client` austauschen. Das Datenformat ist in [docs/API.md](docs/API.md) festgelegt, und die Beispiele unter [Frontend/Fixtures/](Frontend/Fixtures/) dienen später auch der Firmware als Referenz.
 
-### Hardware-Entwurf (5 V, USB-C)
+### Hardware-Entwurf (5 V)
 
 ```mermaid
 flowchart TB
-    PSU["USB-C-Netzteil<br/>5 V · 2–3 A"] --> RAIL["5-V-Schiene<br/>Elko 470 µF · gemeinsame Masse"]
+    PSU["Netzteil mit Hohlstecker<br/>5 V · mind. 3 A"] --> FUSE["Sicherung"] --> RAIL["5-V-Schiene<br/>Elko 470 µF · gemeinsame Masse"]
     RAIL --> ESP["ESP32 DevKit"]
     RAIL --> M1["MOSFET 1<br/>+ Freilaufdiode"]
     RAIL --> M2["MOSFET 2<br/>+ Freilaufdiode"]
     ESP -->|GPIO25| M1 --> P1["Tauchpumpe<br/>Umwälzung"]
     ESP -->|GPIO26| M2 --> P2["Peristaltikpumpe<br/>Dünger"]
-    ESP <-->|"I²C · GPIO21/22"| AIR["Luft: BME280/AHT20<br/>Licht: BH1750"]
+    ESP <-->|"I²C · GPIO21/22"| AIR["Luft: BME280<br/>Licht: BH1750 (optional)"]
     ESP <-->|"1-Wire · GPIO4"| WT["Wassertemperatur<br/>DS18B20"]
     ESP <-->|"ADC · GPIO35"| EC["EC/TDS-Sensor"]
     ESP <-->|"GPIO34"| FL["Füllstand<br/>Schwimmerschalter"]
 ```
 
-> Pinbelegung und Bauteile sind ein **Entwurf** und noch nicht gegen Datenblätter der gekauften Teile geprüft. Details und Sicherheits-Checkliste: [docs/HARDWARE.md](docs/HARDWARE.md).
+> Pinbelegung und Bauteile sind gegen Datenblätter geprüft, aber noch **nicht aufgebaut und nicht gemessen**. Das Schaltbild (V5) ist teilweise überholt, es gilt der Text. Details und Sicherheits-Checkliste: [docs/HARDWARE.md](docs/HARDWARE.md).
 
 ### Sicherheitskonzept
 
-- **Failsafe auf dem Gerät:** Fällt WLAN oder Uhrzeit aus, läuft die Umwälzpumpe weiter, die Dosierung bleibt aus.
-- **Harte Dosiergrenzen in der Firmware**, nicht nur in der App. Dazu eine Stundengrenze und ein pH-Schutz für die automatische Düngung.
+Festgelegt im Datenvertrag, die Umsetzung in der Firmware folgt:
+
+- **Ausfälle:** Ohne WLAN läuft der Pumpen-Zeitplan im Gerät weiter. Fehlt die Uhrzeit, gilt ein Notrhythmus (15 min an, 75 min aus). Dauert der WLAN-Ausfall länger als 10 min oder fehlt die Uhrzeit, wird nicht automatisch gedüngt.
+- **Harte Dosiergrenzen in der Firmware**, nicht nur in der App. Dazu Grenzen je Stunde und Tag und ein pH-Schutz für die automatische Düngung.
 - **Trockenlaufschutz** über den Schwimmerschalter hat Vorrang vor „Pumpe an“.
 - **Kopplung per PIN**, danach Bearer-Token. Keine Standardpasswörter.
 
@@ -136,14 +139,14 @@ Fehlende Sensoren stehen als `null` mit Status `not_installed`, die App kommt da
 | Ebene | Technik |
 |---|---|
 | App | Swift, SwiftUI, Swift Charts, Bonjour (`NWBrowser`), `URLSession` (REST und WebSocket), Schlüsselbund |
-| Gerät | ESP32 (WLAN), geplant mit Arduino-/PlatformIO-Firmware |
-| CAD | Onshape mit FeatureScript |
+| Gerät | ESP32 (WLAN), Firmware mit Arduino und PlatformIO in Arbeit |
+| CAD | 3D-Druck in PETG, ältere Entwürfe in Onshape (FeatureScript) |
 | Elektronik | draw.io (Blockschaltbild), Lochraster-Aufbau |
-| Qualität | 13 Testskripte (`swiftc`), Layout-Regeln, Kontrastprüfung |
+| Qualität | 18 Testskripte (`swiftc`) inklusive Layout-Regeln und Kontrastprüfung |
 
 ### App-Aufbau
 
-Rund 84 Swift-Dateien und knapp 10.000 Zeilen, nach Funktion sortiert:
+Rund 110 Swift-Dateien und etwa 13.000 Zeilen, nach Funktion sortiert:
 
 ```text
 HydroApp/
@@ -189,18 +192,20 @@ cd Frontend/Tests
 ./run-autodosing-tests.sh
 ```
 
-Es gibt 13 Testskripte mit insgesamt über 1.300 Prüfungen. Sie decken Decodierung der API, Regelkreis der Düngung, Kontraste, Verläufe und Netzwerkschicht ab.
+Es gibt 18 Testskripte mit insgesamt über 1.800 Prüfungen, dazu gut 4.000 durchgerechnete Fälle für das Einrasten der Startseite. Sie decken Decodierung der API, Regelkreis der Düngung, Kontraste, Verläufe, Verbindung und Netzwerkschicht ab.
+
+Mit `./run-fake-device.sh` startet ein Fake-Gerät im WLAN, mit dem sich die App auf einem echten iPhone testen lässt, auch bei gestörter Verbindung.
 
 ## Roadmap
 
 Kurzfassung, Details in [ROADMAP.md](ROADMAP.md):
 
-- [x] API-Vertrag v1 bis v1.2
+- [x] API-Vertrag v1 bis v1.5
 - [x] App-Grundgerüst mit Mock, Dashboard, Verlauf, Steuerung, Einstellungen
 - [x] Neues Design „Herbs“ mit Willkommensseiten und Start-Bühne
 - [ ] Qualitätsrunde der App (läuft)
-- [ ] Hardware bestellen und vermessen
-- [ ] ESP32-Firmware
+- [ ] Hardware vervollständigen und vermessen
+- [ ] ESP32-Firmware (begonnen)
 - [ ] Erster Aufbau und Test mit Wasser
 - [ ] Test mit Dünger und Dauerbetrieb
 

@@ -22,6 +22,11 @@ nonisolated enum WSPayload: Sendable, Equatable {
     case unknown(type: String)
 }
 
+/// Nur der Typ einer Nachricht: sagt auch bei einem unlesbaren Inhalt noch, was es hätte sein sollen.
+nonisolated struct WSHead: Decodable, Sendable {
+    var type: String
+}
+
 nonisolated struct WSMessage: Codable, Sendable, Equatable {
     /// Zählt je Verbindung hoch (Lückenerkennung).
     var seq: Int

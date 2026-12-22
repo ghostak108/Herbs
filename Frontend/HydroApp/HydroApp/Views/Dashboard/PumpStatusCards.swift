@@ -47,7 +47,7 @@ struct CirculationCard: View {
             Text(reasonText)
                 .font(.caption)
                 .foregroundStyle(level == .normal ? Color.secondary : level.color)
-            Text("seit \(circulation.sinceUtc.formatted(date: .omitted, time: .shortened))")
+            Text(circulation.sinceUtc.isDeviceTimeSet ? "seit \(circulation.sinceUtc.formatted(date: .omitted, time: .shortened))" : "Beginn unbekannt")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
         }

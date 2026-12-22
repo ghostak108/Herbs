@@ -1,0 +1,1 @@
+{"type": "event", "seq": 12, "data": {"id": "e-000130", "type": "alarm_cleared", "t_utc": "2026-12-14T10:30:00Z", "data": {"code": "water_temp_C_high"}}}

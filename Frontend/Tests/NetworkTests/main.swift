@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 import Network
 
@@ -25,162 +24,8 @@ func waitUntil(_ seconds: Double, _ condition: () -> Bool) async -> Bool {
 let fixtureDir = URL(fileURLWithPath: CommandLine.arguments[1])
 nonisolated func fixture(_ name: String) -> Data { (try? Data(contentsOf: fixtureDir.appendingPathComponent(name))) ?? Data() }
 
-// MARK: - Fake-Gerät
-
-nonisolated final class FakeDevice: @unchecked Sendable {
-    struct Seen { var method: String; var target: String; var headers: [String: String]; var body: Data }
-    enum WSMode { case normal, silent, reject }
-
-    private let lock = NSLock()
-    private var _seen: [Seen] = []
-    private var _routes: [String: (Int, Data)] = [:]
-    private var _silent: Set<String> = []
-    private var _sockets: [NWConnection] = []
-    private var _clientTexts: [String] = []
-    private var _mode: WSMode = .normal
-    private var _handshakes = 0
-    private var listener: NWListener!
-    private(set) var port: UInt16 = 0
-    private let queue = DispatchQueue(label: "fake-device")
-
-    var seen: [Seen] { lock.lock(); defer { lock.unlock() }; return _seen }
-    var clientTexts: [String] { lock.lock(); defer { lock.unlock() }; return _clientTexts }
-    var handshakes: Int { lock.lock(); defer { lock.unlock() }; return _handshakes }
-    var mode: WSMode {
-        get { lock.lock(); defer { lock.unlock() }; return _mode }
-        set { lock.lock(); _mode = newValue; lock.unlock() }
-    }
-    func route(_ key: String, _ status: Int, _ body: Data) { lock.lock(); _routes[key] = (status, body); lock.unlock() }
-    func neverAnswer(_ key: String) { lock.lock(); _silent.insert(key); lock.unlock() }
-    func dropSockets() {
-        lock.lock(); let all = _sockets; _sockets = []; lock.unlock()
-        all.forEach { $0.cancel() }
-    }
-
-    init() {
-        let params = NWParameters.tcp
-        params.requiredInterfaceType = .loopback
-        listener = try! NWListener(using: params, on: .any)
-        let ready = DispatchSemaphore(value: 0)
-        listener.stateUpdateHandler = { if case .ready = $0 { ready.signal() } }
-        listener.newConnectionHandler = { [unowned self] c in
-            c.start(queue: queue)
-            readRequest(c, Data())
-        }
-        listener.start(queue: queue)
-        ready.wait()
-        port = listener.port!.rawValue
-    }
-
-    func stop() { dropSockets(); listener.cancel() }
-
-    private func readRequest(_ c: NWConnection, _ buffer: Data) {
-        c.receive(minimumIncompleteLength: 1, maximumLength: 65_536) { [unowned self] data, _, complete, error in
-            var buf = buffer
-            if let data { buf.append(data) }
-            if let split = buf.range(of: Data("\r\n\r\n".utf8)) {
-                let head = String(decoding: buf[buf.startIndex..<split.lowerBound], as: UTF8.self)
-                let lines = head.components(separatedBy: "\r\n")
-                var headers: [String: String] = [:]
-                for line in lines.dropFirst() {
-                    if let colon = line.firstIndex(of: ":") {
-                        headers[line[..<colon].lowercased()] = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
-                    }
-                }
-                let need = Int(headers["content-length"] ?? "0") ?? 0
-                let bodyStart = split.upperBound
-                if buf.distance(from: bodyStart, to: buf.endIndex) >= need {
-                    let parts = lines[0].split(separator: " ")
-                    let body = Data(buf[bodyStart..<buf.index(bodyStart, offsetBy: need)])
-                    handle(c, method: String(parts[0]), target: String(parts[1]), headers: headers, body: body)
-                    return
-                }
-            }
-            if error != nil || complete { c.cancel(); return }
-            readRequest(c, buf)
-        }
-    }
-
-    private func handle(_ c: NWConnection, method: String, target: String, headers: [String: String], body: Data) {
-        lock.lock()
-        _seen.append(Seen(method: method, target: target, headers: headers, body: body))
-        let key = "\(method) \(target.split(separator: "?").first.map(String.init) ?? target)"
-        let silent = _silent.contains(key)
-        let route = _routes[key]
-        lock.unlock()
-
-        if headers["upgrade"]?.lowercased() == "websocket" { handleWebSocket(c, headers); return }
-        if silent { return } // Antwort bleibt aus: der Client läuft in den Timeout
-        let (status, payload) = route ?? (404, Data("{\"error\":{\"code\":\"not_found\"}}".utf8))
-        respond(c, status, payload)
-    }
-
-    private func respond(_ c: NWConnection, _ status: Int, _ body: Data) {
-        var data = Data("HTTP/1.1 \(status) X\r\nContent-Type: application/json\r\nContent-Length: \(body.count)\r\nConnection: close\r\n\r\n".utf8)
-        data.append(body)
-        c.send(content: data, completion: .contentProcessed { _ in c.cancel() })
-    }
-
-    // MARK: WebSocket
-
-    private func handleWebSocket(_ c: NWConnection, _ headers: [String: String]) {
-        if mode == .reject || headers["sec-websocket-key"] == nil {
-            respond(c, 401, Data("{\"error\":{\"code\":\"unauthorized\"}}".utf8))
-            return
-        }
-        let accept = Data(Insecure.SHA1.hash(data: Data((headers["sec-websocket-key"]! + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").utf8))).base64EncodedString()
-        let reply = "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: \(accept)\r\n\r\n"
-        c.send(content: Data(reply.utf8), completion: .contentProcessed { _ in })
-        lock.lock(); _sockets.append(c); _handshakes += 1; lock.unlock()
-
-        sendFrame(c, fixture("ws/hello.json"))
-        if mode == .normal {
-            sendFrame(c, fixture("ws/state.json"))
-            sendFrame(c, fixture("ws/event_alarm_raised.json"))
-            Task.detached { [unowned self] in
-                while c.state != .cancelled, mode == .normal {
-                    try? await Task.sleep(for: .milliseconds(400))
-                    sendFrame(c, fixture("ws/state.json"))
-                }
-            }
-        }
-        readFrames(c, Data())
-    }
-
-    private func sendFrame(_ c: NWConnection, _ payload: Data) {
-        var frame = Data([0x81])
-        if payload.count < 126 { frame.append(UInt8(payload.count)) }
-        else { frame.append(126); frame.append(UInt8(payload.count >> 8)); frame.append(UInt8(payload.count & 0xff)) }
-        frame.append(payload)
-        c.send(content: frame, completion: .contentProcessed { _ in })
-    }
-
-    /// Liest maskierte Client-Frames (nur Längen < 126 und 126) und merkt sich die Texte.
-    private func readFrames(_ c: NWConnection, _ buffer: Data) {
-        c.receive(minimumIncompleteLength: 1, maximumLength: 65_536) { [unowned self] data, _, complete, error in
-            var buf = buffer
-            if let data { buf.append(data) }
-            while buf.count >= 2 {
-                let bytes = [UInt8](buf)
-                let opcode = bytes[0] & 0x0f
-                var len = Int(bytes[1] & 0x7f)
-                var offset = 2
-                if len == 126 { guard bytes.count >= 4 else { break }; len = Int(bytes[2]) << 8 | Int(bytes[3]); offset = 4 }
-                let masked = bytes[1] & 0x80 != 0
-                let total = offset + (masked ? 4 : 0) + len
-                guard bytes.count >= total else { break }
-                var payload = Array(bytes[(offset + (masked ? 4 : 0))..<total])
-                if masked { for i in payload.indices { payload[i] ^= bytes[offset + i % 4] } }
-                if opcode == 1 {
-                    lock.lock(); _clientTexts.append(String(decoding: payload, as: UTF8.self)); lock.unlock()
-                } else if opcode == 8 { c.cancel(); return }
-                buf = Data(bytes[total...])
-            }
-            if error != nil || complete { c.cancel(); return }
-            readFrames(c, buf)
-        }
-    }
-}
+/// Ersatz für `App/AppSection.swift` (dort hängen die SwiftUI-Ansichten dran).
+enum AppSection { case dashboard }
 
 nonisolated final class UpdateLog: @unchecked Sendable {
     private let lock = NSLock()
@@ -443,6 +288,42 @@ func testNoReplay(_ device: FakeDevice) async {
     check(device.seen.filter { String(decoding: $0.body, as: UTF8.self).contains("no-replay-2") }.isEmpty, "Befehl 2 erreicht nie ein Gerät")
 }
 
+/// Fertig-Kriterium C03: Gerät grüßt (`hello`), schickt danach aber nur unlesbare Zustände, über REST ebenso.
+func testUnreadableState() async {
+    print("Unlesbarer Zustand (APPN-2)")
+    let broken = FakeDevice(fixtures: fixtureDir)
+    broken.serveDefaultRoutes()
+    let endpoint = DeviceEndpoint(host: "127.0.0.1", port: Int(broken.port))
+    let client = ESP32Client(endpoint: endpoint, tokenProvider: { "tok123" }, requestTimeout: 1.5,
+                             liveTiming: .init(pingInterval: 1, timeout: 2, delayScale: 0.2))
+    let app = AppState(client: client, fallbackInterval: .milliseconds(200))
+    app.start()
+    await checkWait(4, "Ausgangslage: live mit Werten") { app.connection == .live && app.state != nil }
+
+    broken.mode = .faulty
+    broken.route("GET /api/v1/state", 200, broken.faultyRestState)
+    await checkWait(4, "nur noch unlesbare Zustände: nicht mehr „live“ (\(app.connection.title))") { app.connection != .live }
+    try? await Task.sleep(for: .seconds(1))
+    check(app.connection.title == "gestört", "erreichbar, aber unlesbar: „gestört“ statt „getrennt“ (\(app.connection.title))")
+    if case .decoding = app.lastError { check(true, "") } else { check(false, "Ursache bekannt (\(String(describing: app.lastError)))") }
+
+    // Nach einem Neuaufbau grüßt das Gerät wieder; ein Gruß allein macht die alten Werte nicht „live“.
+    let handshakes = broken.handshakes
+    broken.dropSockets()
+    var sawLive = false
+    await checkWait(4, "neu verbunden") { if app.connection == .live { sawLive = true }; return broken.handshakes > handshakes }
+    for _ in 0..<20 { if app.connection == .live { sawLive = true }; try? await Task.sleep(for: .milliseconds(50)) }
+    check(!sawLive, "`hello` nach einer Störung reicht nicht für „live“")
+
+    broken.route("GET /api/v1/state", 200, fixture("rest/state.json"))
+    await checkWait(3, "REST lesbar, Live-Kanal nicht: „nur REST“ (\(app.connection.title))") { app.connection == .restOnly }
+    broken.mode = .normal
+    broken.dropSockets()
+    await checkWait(5, "wieder lesbar: live (\(app.connection.title))") { app.connection == .live }
+    app.stop()
+    broken.stop()
+}
+
 func testTokenStore() {
     print("Schlüsselbund")
     let store = TokenStore(service: "HydroApp.test.\(UUID().uuidString)")
@@ -479,13 +360,14 @@ func testLocalNetwork() {
     check(manager.contains("case .mock:\n            state = .mock"), "Standardquelle Mock: kein Netzwerkzugriff beim Start")
 }
 
-let device = FakeDevice()
+let device = FakeDevice(fixtures: fixtureDir)
 testPure()
 testLocalNetwork()
 await testRest(device)
 await testLive(device)
 await testNoReplay(device)
 testTokenStore()
+await testUnreadableState()
 device.stop()
 print("\(checks - failures) von \(checks) Prüfungen ok")
 if failures > 0 { exit(1) }

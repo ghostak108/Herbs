@@ -1,6 +1,6 @@
 # Roadmap
 
-Stand: 21. Dezember 2026. Dieses Dokument wird bei jedem größeren Schritt aktualisiert.
+Stand: 22. Dezember 2026. Dieses Dokument wird bei jedem größeren Schritt aktualisiert.
 
 Legende: ✅ fertig · 🔄 läuft · ⬜ offen
 
@@ -15,29 +15,35 @@ Legende: ✅ fertig · 🔄 läuft · ⬜ offen
 | Phase 9–13 | Modus-Schalter, Startbild, einfache Steuerung, Pumpenzyklen, automatische Düngung | ✅ |
 | Phase H | Marke **Herbs**, Willkommensseiten, neues Design, Start-Bühne | ✅ |
 | Plan Q und Endspurt | Qualitätsrunde, geführte Einrichtung, Pumpe mit Pause-Knopf, Karten „Luft“ und „Licht“ mit Verlaufskurven (nur mit Sensor) | 🔄 (als Nächstes: Pumpe automatisch nach Klima, Zentrale „Anlage läuft von selbst“) |
+| Zuverlässigkeit | Gesamtprüfung mit neuem Arbeitsplan, Verbindung und Gerätewechsel abgesichert, alte oder unlesbare Werte nie als „live“, eindeutige Ereignisse, Fake-Gerät für Tests am echten iPhone | 🔄 (als Nächstes: Dosierlogik an Vertrag v1.5 angleichen) |
 | Phase 14–17 | Weitere Funktionen, Klimaautomatik der Pumpe, Datenexport | ⬜ |
 | Phase 18 | Gesamtabnahme auf allen Geräten, Mac-Fenster | ⬜ |
 
 ## 2. Hardware
 
 - [x] Architektur V5: 5 V über USB-C, Ultra-Budget
-- [x] Stückliste mit Preisspannen
-- [ ] Pumpen auswählen und Teile bestellen
-- [ ] Teile vermessen, Pinbelegung gegen Datenblätter prüfen
+- [x] Stückliste mit Preisen
+- [x] Tauchpumpe ausgewählt, Pinbelegung gegen Datenblätter geprüft
+- [x] Versorgung überarbeitet: 5-V-Netzteil mit Hohlstecker und Sicherung statt USB-C
+- [ ] Fehlende Teile bestellen
+- [ ] Teile vermessen
 - [ ] Lochraster-Plan und Aufbau
 
 ## 3. CAD und 3D-Druck
 
 - [x] Erste FeatureScripts: Pumpenhalterung, ESP32-Gehäuse
-- [ ] Gehäuse für die vollständige 5-V-Elektronik vergrößern
+- [x] Erster Turm gedruckt
+- [ ] Neuer Tank (V2)
+- [ ] Elektronikbox neben dem Turm
 - [ ] Echte Maße der bestellten Teile einarbeiten
-- [ ] Testdrucke
+- [ ] Passringe und Dichtprobe
 
 ## 4. Firmware (ESP32)
 
-Geplant in Phasen F0–F8, siehe [docs/FIRMWARE-WORKFLOW.md](docs/FIRMWARE-WORKFLOW.md).
+Regeln und Stand: [docs/FIRMWARE-WORKFLOW.md](docs/FIRMWARE-WORKFLOW.md). Der Quelltext ist noch nicht in diesem Repo.
 
-- [ ] F0/F1: Grundgerüst und Sensoren (auch mit nacktem ESP32 möglich)
+- [x] Grundgerüst, Zeitpläne und Zeitzone (39 Tests am Mac, noch nicht auf dem Board)
+- [ ] Sensoren am Board
 - [ ] WLAN, mDNS `hydro.local`, Kopplung per PIN
 - [ ] Zeitpläne und Dosierung mit Sicherheitsgrenzen
 - [ ] Gemeinsamer Test App ↔ ESP32

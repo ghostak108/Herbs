@@ -141,7 +141,7 @@ struct CalibrationView: View {
             } else if case .running(let estimate) = model.phase {
                 HStack(spacing: 12) {
                     ProgressView()
-                    Text(estimate > 0 ? "Etwa \(Int(estimate.rounded())) s für \(model.steps) Schritte." : "Bitte warten …")
+                    Text(estimate > 0 ? "Etwa \(estimate.rounded().clampedInt) s für \(model.steps) Schritte." : "Bitte warten …")
                         .font(.hydroCaption).foregroundStyle(HydroColors.inkSecondary)
                 }
             }

@@ -5,6 +5,7 @@ struct NoConnectionView: View {
     @Environment(AppState.self) private var app
     @Environment(ConnectionManager.self) private var link: ConnectionManager?
     @Environment(\.openURL) private var openURL
+    @AppStorage(AppMode.storageKey) private var appMode: AppMode = .standard
 
     var body: some View {
         ContentUnavailableView {
@@ -12,13 +13,17 @@ struct NoConnectionView: View {
         } description: {
             Text(message)
         } actions: {
-            if case .localNetworkDenied = state {
+            switch state {
+            case .localNetworkDenied:
                 deniedActions
-            } else if let link, case .device = deviceSource(link) {
-                Button { link.connect() } label: { Text("Erneut suchen").foregroundStyle(HydroColors.onAccent) }
+            case .notSetUp:
+                Button { app.showSetup = true } label: { Text("Einrichtung starten").foregroundStyle(HydroColors.onAccent) }
                     .buttonStyle(.borderedProminent)
-            }
-            if case .localNetworkDenied = state {} else {
+            default:
+                if let link, link.state != .mock {
+                    Button { link.connect() } label: { Text("Erneut suchen").foregroundStyle(HydroColors.onAccent) }
+                        .buttonStyle(.borderedProminent)
+                }
                 Button("Verbindung einstellen") { app.selection = .settings }
                     .buttonStyle(.bordered)
             }
@@ -46,36 +51,38 @@ struct NoConnectionView: View {
         .buttonStyle(.bordered)
     }
 
-    private func deviceSource(_ link: ConnectionManager) -> DeviceSource {
-        if case .mock = link.state { .mock } else { .device }
-    }
-
     private var state: LinkState? { link?.state }
+    /// Verbunden, aber noch nie ein lesbarer Zustand: „antwortet nicht“ wäre falsch.
+    private var isFaulty: Bool { app.connection == .faulty }
 
     private var title: String {
         switch state {
+        case .notSetUp: "Noch kein Gerät eingerichtet"
         case .searching: "Suche das Gerät …"
         case .needsPairing: "Kopplung nötig"
         case .choose: "Gerät auswählen"
         case .failed: "Gerät nicht gefunden"
         case .localNetworkDenied: "Lokales Netzwerk gesperrt"
-        default: app.lastError == nil ? "Verbinde mit Gerät …" : "Keine Verbindung"
+        default: isFaulty ? "Werte nicht lesbar" : app.lastError == nil ? "Verbinde mit Gerät …" : "Keine Verbindung"
         }
     }
 
     private var symbol: String {
         switch state {
+        case .notSetUp: "leaf"
         case .searching: "antenna.radiowaves.left.and.right"
         case .needsPairing: "lock.shield"
         case .choose: "list.bullet"
         case .failed: "wifi.exclamationmark"
         case .localNetworkDenied: "network.slash"
-        default: app.lastError == nil ? "antenna.radiowaves.left.and.right" : "wifi.slash"
+        default: isFaulty ? "exclamationmark.triangle" : app.lastError == nil ? "antenna.radiowaves.left.and.right" : "wifi.slash"
         }
     }
 
     private var message: String {
         switch state {
+        case .notSetUp:
+            "Die Einrichtung findet dein Herbs im WLAN und verbindet es mit der App. Danach siehst du hier seine Werte."
         case .searching:
             "Die App sucht das Hydroponik-Gerät im lokalen Netz."
         case .needsPairing:
@@ -87,7 +94,10 @@ struct NoConnectionView: View {
         case .localNetworkDenied:
             "Dein Herbs liegt in deinem WLAN. Damit die App es dort finden kann, braucht sie die Erlaubnis „Lokales Netzwerk“. Erlaube sie in den Einstellungen, oder trage die Adresse deines Herbs selbst ein. Mit der Erlaubnis verbindet sich die App von allein."
         default:
-            app.lastError == nil
+            isFaulty
+                ? "Dein Herbs ist erreichbar, schickt aber keine lesbaren Werte. Die App fragt weiter nach. Bleibt das so, starte es neu und sieh nach, ob es ein Update gibt."
+                    + (appMode == .developer ? "\n\n" + (app.lastError?.germanMessage ?? "") : "")
+                : app.lastError == nil
                 ? "Der erste Zustand wird geladen."
                 : "Das Gerät antwortet nicht. Es wird weiter versucht. Prüfe, ob es eingeschaltet und im selben 2,4-GHz-WLAN ist."
         }

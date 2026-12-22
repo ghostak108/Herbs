@@ -17,6 +17,8 @@ struct SettingsConflict: Equatable {
 @Observable
 final class SettingsModel {
     private let app: AppState
+    /// Gerät, zu dem Basisstand und Entwurf gehören (`AppState.deviceEpoch`).
+    private var epoch: Int
 
     /// Letzter Stand, den das Gerät bestätigt hat. Der Diff wird immer gegen ihn gebildet.
     private(set) var base: DeviceSettings?
@@ -29,6 +31,7 @@ final class SettingsModel {
 
     init(app: AppState) {
         self.app = app
+        epoch = app.deviceEpoch
         syncFromApp()
     }
 
@@ -48,8 +51,17 @@ final class SettingsModel {
     // MARK: Abgleich mit AppState
 
     /// Übernimmt neue Gerätedaten, solange nichts bearbeitet wurde. Mit offenem Entwurf bleibt der Entwurf
-    /// unangetastet; der Abgleich passiert dann beim Sichern (`rev_conflict`).
+    /// unangetastet; der Abgleich passiert dann beim Sichern (`rev_conflict`). Ein anderes Gerät verwirft alles:
+    /// Werte und Änderungen des alten dürfen dort weder stehen noch gesichert werden.
     func syncFromApp() {
+        if epoch != app.deviceEpoch {
+            epoch = app.deviceEpoch
+            base = nil
+            draft = nil
+            conflict = nil
+            feedback = nil
+            deviceChangedMeanwhile = false
+        }
         guard let latest = app.settings else { return }
         if base == nil || !hasChanges {
             base = latest
@@ -73,7 +85,9 @@ final class SettingsModel {
     // MARK: Sichern
 
     func save() async {
+        syncFromApp()   // nie den Entwurf eines früheren Geräts senden
         guard let base, canSave else { return }
+        let device = epoch
         isSaving = true
         feedback = nil
         defer { isSaving = false }
@@ -82,10 +96,11 @@ final class SettingsModel {
         do {
             let patch = try SettingsRules.patch(pending, settingsRev: base.settingsRev)
             let saved = try await app.client.updateSettings(patch)
+            guard device == app.deviceEpoch else { return }
             finishSaving(with: saved)
-        } catch let error as DeviceError {
-            await handle(error, pending: pending)
         } catch {
+            guard device == app.deviceEpoch else { return }
+            if let error = error as? DeviceError { await handle(error, pending: pending); return }
             feedback = ControlFeedback(kind: .failure, text: DeviceError.transport(error.localizedDescription).germanMessage)
         }
     }
@@ -105,7 +120,10 @@ final class SettingsModel {
         }
         // Gerätestand aus dem Fehlerbody, sonst per GET nachladen.
         var device = error.conflictSettings
-        if device == nil { device = try? await app.client.settings() }
+        if device == nil {
+            device = try? await app.client.settings()
+            guard epoch == app.deviceEpoch else { return }
+        }
         guard let device else {
             feedback = ControlFeedback(kind: .failure, text: error.germanMessage + " Der aktuelle Stand konnte nicht geladen werden.")
             return

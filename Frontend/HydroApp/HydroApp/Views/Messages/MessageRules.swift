@@ -32,12 +32,15 @@ nonisolated enum MessageRules {
         case "dosing_started":
             return .init(title: "Dünger wird gegeben", detail: sourceText(d["source"]?.string), symbol: "drop.fill", level: .unknown)
         case "dosing_finished":
-            let aborted = d["aborted"]?.bool ?? false
-            if aborted {
-                return .init(title: "Düngergabe abgebrochen", detail: sourceText(d["source"]?.string),
-                             symbol: "xmark.circle.fill", level: .notice)
-            }
-            return .init(title: "Dünger gegeben", detail: sourceText(d["source"]?.string), symbol: "drop.fill", level: .good)
+            return finished(d, source: sourceText(d["source"]?.string))
+        case "auto_dose_started":
+            return .init(title: "Dünger wird gegeben", detail: automaticText, symbol: "drop.fill", level: .unknown)
+        case "auto_dose_finished":
+            return finished(d, source: automaticText)
+        case "auto_dosing_blocked":
+            // Dieselben Worte wie in Start und Pflege. Nur ein Hinweis: Was dringend ist (Tank leer), meldet sein eigener Alarm.
+            let text = AutoDosingRules.blocked(d["reason"]?.string.flatMap(AutoDosingBlockReason.init(rawValue:)))
+            return .init(title: text.title, detail: text.detail, symbol: text.symbol, level: .notice)
         case "circulation_changed":
             let on = d["on"]?.bool ?? false
             let detail: String? = switch d["reason"]?.string {
@@ -64,6 +67,7 @@ nonisolated enum MessageRules {
 
     /// Überschrift eines Tages: „Heute“, „Gestern“, sonst das ausgeschriebene Datum (deutsch).
     static func dayTitle(_ day: Date, now: Date = Date(), calendar: Calendar = .current) -> String {
+        guard day.isDeviceTimeSet else { return EventRules.noTimeTitle }
         let today = calendar.startOfDay(for: now)
         let target = calendar.startOfDay(for: day)
         let diff = calendar.dateComponents([.day], from: target, to: today).day ?? 0
@@ -98,6 +102,38 @@ nonisolated enum MessageRules {
                           value: value, limit: limit)
         let item = HomeRules.generalItem(for: alarm)
         return .init(title: item.headline, detail: item.hint, symbol: symbol, level: item.level)
+    }
+
+    // MARK: Düngen
+
+    private static let automaticText = "Automatisch."
+
+    private static func finished(_ d: [String: JSONValue], source: String?) -> MessagePresentation {
+        guard d["aborted"]?.bool ?? false else {
+            return .init(title: "Dünger gegeben", detail: source, symbol: "drop.fill", level: .good)
+        }
+        return .init(title: "Düngergabe abgebrochen", detail: abortText(d["reason"]?.string) ?? source,
+                     symbol: "xmark.circle.fill", level: .notice)
+    }
+
+    /// Warum eine Gabe abbrach (API.md Abschnitt 7). `nil` ohne Angabe (ältere Firmware), Unbekanntes bleibt allgemein.
+    private static func abortText(_ reason: String?) -> String? {
+        switch reason {
+        case nil: nil
+        case "user": "Von Hand gestoppt."
+        case "tank_empty": "Zu wenig Wasser im Tank. Fülle Wasser nach."
+        case "sensor_error": "Der Wasserstand ist unklar. Prüfe Sensor und Kabel."
+        case "circulation_off": "Die Umwälzpumpe stand. Dünger wird nur gegeben, wenn das Wasser läuft."
+        case "time_not_set": "Dem Gerät fehlt die Uhrzeit."
+        case "wifi_lost": "Das WLAN war weg. Zur Sicherheit wurde gestoppt."
+        case "rate_limit": "Es wurde schon genug gedüngt. Das ist ein Schutz."
+        case "daily_limit": "Die Tagesmenge ist erreicht."
+        case "not_calibrated": "Die Düngerpumpe ist noch nicht eingemessen."
+        case "busy": "Das Gerät war gerade beschäftigt."
+        case "volume_out_of_range": "Die Menge lag außerhalb des erlaubten Bereichs."
+        case "restart": "Das Gerät wurde neu gestartet."
+        default: "Das Gerät hat die Gabe beendet."
+        }
     }
 
     private static func sourceText(_ source: String?) -> String? {

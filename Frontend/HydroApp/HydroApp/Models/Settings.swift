@@ -61,8 +61,13 @@ nonisolated struct HardLimits: Codable, Sendable, Equatable {
     var maxSingleMl: Double
     var maxPerHourMl: Double
     var maxCalibrationSteps: Int
+    /// Optional (v1.5): harte Tagesmenge und höchste Laufzeit einer Dosis; fehlen bei älteren Geräten.
+    var maxPerDayMl: Double? = nil
+    var maxRunS: Double? = nil
 
     enum CodingKeys: String, CodingKey {
+        case maxPerDayMl = "max_per_day_ml"
+        case maxRunS = "max_run_s"
         case maxSingleMl = "max_single_ml"
         case maxPerHourMl = "max_per_hour_ml"
         case maxCalibrationSteps = "max_calibration_steps"

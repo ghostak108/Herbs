@@ -1,0 +1,1 @@
+{"type": "event", "seq": 13, "data": {"id": "e-000131", "type": "circulation_changed", "t_utc": "2026-12-14T10:31:00Z", "data": {"on": true, "mode": "on", "reason": "manual"}}}
