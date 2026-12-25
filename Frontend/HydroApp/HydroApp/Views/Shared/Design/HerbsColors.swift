@@ -1,9 +1,9 @@
 import SwiftUI
 
-/// Farben und Schriftstile der Marke Herbs (Palette von Noah freigegeben, 2026-12-15). Werte im Asset-Katalog
+/// Farben und Schriftstile der Marke Herbs (Grün `#183A2A` und Sand `#FFFBF2` von Noah, C57, 2026-12-23). Werte im Asset-Katalog
 /// (hell/dunkel); `run-contrast-tests.sh` prüft die Paare. Die Hydro-Farben bleiben für die bisherigen Bildschirme.
 enum HerbsColors {
-    /// Markenfläche (Vorlage: sattes Grün).
+    /// Markenfläche (Willkommen).
     static let green = Color("HerbsGreen")
     /// Verlaufsende und Fläche für kleinen Text auf Grün.
     static let greenDeep = Color("HerbsGreenDeep")
@@ -11,8 +11,10 @@ enum HerbsColors {
     static let cream = Color("HerbsCream")
     /// Text auf dem Creme-Button.
     static let creamInk = Color("HerbsCreamInk")
-    /// Hintergrund späterer Herbs-Bildschirme (H3-H5).
+    /// Hintergrund aller Bildschirme.
     static let paper = Color("HerbsPaper")
+    /// Leise Pille auf einer Karte (Weiß auf Weiß wäre unsichtbar).
+    static let soft = Color("HerbsSoft")
 }
 
 /// Alle Stile nutzen die System-Serif bzw. Dynamic-Type-Textstile (wachsen bis zur größten Stufe mit).
@@ -22,10 +24,11 @@ extension Font {
     static let herbsTitle = Font.system(.title2, design: .serif, weight: .semibold)
     /// Gesperrte Zeile über oder unter Titeln (Großbuchstaben setzt der Aufrufer).
     static let herbsOverline = Font.system(.caption, weight: .semibold)
-    /// Hauptaussage im Startbild und Kartentitel (System-Serif).
+    /// Hauptaussage auf der Startbühne.
+    static let herbsStage = Font.system(.largeTitle, design: .serif, weight: .semibold)
+    /// Hauptaussage leerer Seiten und Kartentitel (System-Serif).
     static let herbsHero = Font.system(.title, design: .serif, weight: .semibold)
     static let herbsCardTitle = Font.system(.headline, design: .serif, weight: .semibold)
-    static let herbsButton = Font.system(.callout, weight: .medium)
 }
 
 extension View {

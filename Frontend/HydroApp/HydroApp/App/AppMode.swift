@@ -15,6 +15,9 @@ enum AppMode: String, CaseIterable, Identifiable {
     /// Schlüssel für den einmaligen Hinweis beim ersten Einschalten.
     static let noticeShownKey = "developerNoticeShown"
 
+    /// Gespeicherter Modus für Stellen ohne `@AppStorage` (Antippen einer Mitteilung). Nur lesen.
+    static var stored: AppMode { UserDefaults.standard.string(forKey: storageKey).flatMap(AppMode.init) ?? .standard }
+
     var title: String {
         switch self {
         case .standard: "Standard"

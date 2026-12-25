@@ -7,13 +7,13 @@
 *A fully automatic hydroponic herb garden with ESP32 control and a native SwiftUI app for iPhone and Mac.*
 
 ![Status](https://img.shields.io/badge/Status-in%20Entwicklung-2ea44f?style=for-the-badge)
-![Plattform](https://img.shields.io/badge/iOS%2017%2B%20%C2%B7%20macOS%2014%2B-000000?style=for-the-badge&logo=apple&logoColor=white)
+![Plattform](https://img.shields.io/badge/iOS%2026%2B%20%C2%B7%20macOS%2026%2B-000000?style=for-the-badge&logo=apple&logoColor=white)
 ![Swift](https://img.shields.io/badge/SwiftUI-F05138?style=for-the-badge&logo=swift&logoColor=white)
 ![ESP32](https://img.shields.io/badge/ESP32-E7352C?style=for-the-badge&logo=espressif&logoColor=white)
 
 **🌱 Laufendes Projekt – ich arbeite aktiv daran. Dieses Repo wird regelmäßig mit dem neuesten Stand aktualisiert.**
 
-*Letztes Update: 22. Dezember 2026*
+*Letztes Update: 25. Dezember 2026*
 
 </div>
 
@@ -36,11 +36,11 @@ Entscheidungen, die das Projekt prägen:
 
 | Bereich | Stand | Details |
 |---|---|---|
-| 📱 **iOS-/macOS-App** | 🟢 weit fortgeschritten | alle Bildschirme stehen, auf dem iPhone gegen ein Fake-Gerät im WLAN getestet, noch nie mit der echten Anlage verbunden |
+| 📱 **iOS-/macOS-App** | 🟢 weit fortgeschritten | alle Bildschirme stehen, neues Design fast fertig, auf dem iPhone gegen ein Fake-Gerät im WLAN getestet, noch nie mit der echten Anlage verbunden |
 | 🔌 **API-Vertrag App ↔ ESP32** | 🟢 v1.5 steht, Verhalten in Störfällen festgelegt | [docs/API.md](docs/API.md) |
 | ⚡ **Elektronik-Entwurf** | 🟡 Pins und Teile gegen Datenblätter geprüft, noch nichts aufgebaut | [Schaltbild](hardware/Elektrik-Architektur.drawio) · [Stückliste](hardware/Stueckliste.csv) · [docs/HARDWARE.md](docs/HARDWARE.md) |
 | 🧩 **CAD und 3D-Druck** | 🟡 erster Turm gedruckt, neuer Tank und Elektronikbox in Planung | [FeatureScript/](FeatureScript/) (ältere Entwürfe) |
-| 🧠 **ESP32-Firmware** | 🟡 begonnen: Grundgerüst, Zeitpläne und Zeitzone, 39 Tests am Mac, noch nicht auf dem Board | [docs/FIRMWARE-WORKFLOW.md](docs/FIRMWARE-WORKFLOW.md) |
+| 🧠 **ESP32-Firmware** | 🟡 begonnen: Zeitpläne, Einstellungen, Alarme und Dosierlogik, 137 Tests am Mac, noch nicht auf dem Board | [docs/FIRMWARE-WORKFLOW.md](docs/FIRMWARE-WORKFLOW.md) |
 | 💧 **Aufbau und Test mit Wasser** | ⚪ wartet auf die Hardware | [ROADMAP.md](ROADMAP.md) |
 
 > **Ehrlich gesagt:** Die App wurde bewusst *vor* der Hardware gebaut und läuft aktuell gegen ein simuliertes Gerät. Hardwarewerte stammen aus Datenblättern, Rechnungen oder sind **Annahmen**. Gemessen ist noch nichts. Das steht auch so in der Doku.
@@ -63,10 +63,10 @@ Native **SwiftUI**-App für iPhone und Mac, ohne Fremdpakete.
 
 - **Zwei Modi:** Standardansicht für jedermann, freundlich und ohne Fachbegriffe. Der **Entwicklermodus** zeigt Rohwerte, Diagnose und Zusatzfunktionen.
 - **Start-Bühne** mit Zustandsverlauf, die auf einen Blick zeigt, ob es der Pflanze gut geht.
-- **Pflege:** Umwälz-Zyklen, automatische Düngung mit pH-Schutz, Kalibrierung.
+- **Pflege:** drei Karten mit Ampel und einem Satz, Umwälz-Zyklen, automatische Düngung mit pH-Schutz, Kalibrierung.
 - **Klima und Licht:** Karten „Luft“ (Temperatur, Feuchte) und „Licht“ mit Verlaufskurven, sichtbar nur, wenn das Gerät den Sensor meldet.
-- **Verläufe** mit Swift Charts und Downsampling (LTTB) für flüssige Diagramme auch bei langen Zeiträumen.
-- **Ereignisse und Meldungen** in einfacher Sprache.
+- **Verläufe** mit Swift Charts über 1, 7 oder 30 Tage und Downsampling (LTTB) für flüssige Diagramme auch bei langen Zeiträumen.
+- **Meldungen und Hilfe** in einfacher Sprache, die Hilfe mit Suche und erklärten Begriffen.
 - **Ehrliche Anzeige:** Veraltete oder unlesbare Messwerte erscheinen nie als „live“. Auf dem Startbildschirm steht dann „zuletzt genug“ statt eines grünen Hakens.
 - **Verbindung:** Bonjour-Suche, REST und WebSocket, Kopplung per PIN mit Bearer-Token im Schlüsselbund.
 - **Barrierefreiheit:** Dunkelmodus, größte Dynamic-Type-Stufe, geprüfte Kontraste.
@@ -142,11 +142,11 @@ Fehlende Sensoren stehen als `null` mit Status `not_installed`, die App kommt da
 | Gerät | ESP32 (WLAN), Firmware mit Arduino und PlatformIO in Arbeit |
 | CAD | 3D-Druck in PETG, ältere Entwürfe in Onshape (FeatureScript) |
 | Elektronik | draw.io (Blockschaltbild), Lochraster-Aufbau |
-| Qualität | 18 Testskripte (`swiftc`) inklusive Layout-Regeln und Kontrastprüfung |
+| Qualität | 20 Testskripte (`swiftc`) inklusive Layout-Regeln und Kontrastprüfung |
 
 ### App-Aufbau
 
-Rund 110 Swift-Dateien und etwa 13.000 Zeilen, nach Funktion sortiert:
+Rund 130 Swift-Dateien und etwa 18.000 Zeilen, nach Funktion sortiert:
 
 ```text
 HydroApp/
@@ -161,7 +161,7 @@ HydroApp/
 ```text
 Herbs/
 ├── Frontend/
-│   ├── HydroApp/      Xcode-Projekt (SwiftUI, iOS 17+ / macOS 14+)
+│   ├── HydroApp/      Xcode-Projekt (SwiftUI, iOS 26+ / macOS 26+)
 │   ├── Fixtures/      JSON-Beispiele für den Datenvertrag
 │   ├── Tests/         Testskripte (swiftc, ohne Test-Target)
 │   ├── Design/        Entwürfe und Referenzbilder
@@ -192,7 +192,7 @@ cd Frontend/Tests
 ./run-autodosing-tests.sh
 ```
 
-Es gibt 18 Testskripte mit insgesamt über 1.800 Prüfungen, dazu gut 4.000 durchgerechnete Fälle für das Einrasten der Startseite. Sie decken Decodierung der API, Regelkreis der Düngung, Kontraste, Verläufe, Verbindung und Netzwerkschicht ab.
+Es gibt 20 Testskripte mit insgesamt über 4.800 Prüfungen, dazu gut 18.000 Kontrastprüfungen und gut 4.000 durchgerechnete Fälle für das Einrasten der Startseite. Sie decken Decodierung der API, Regelkreis der Düngung, Kontraste, Verläufe, Verbindung und Netzwerkschicht ab.
 
 Mit `./run-fake-device.sh` startet ein Fake-Gerät im WLAN, mit dem sich die App auf einem echten iPhone testen lässt, auch bei gestörter Verbindung.
 

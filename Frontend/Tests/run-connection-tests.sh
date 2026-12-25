@@ -8,10 +8,11 @@ FRONTEND="$(cd "$(dirname "$0")/.." && pwd)"
 SRC="$FRONTEND/HydroApp/HydroApp"
 OUT="$(mktemp -d)/connection-tests"
 
-swiftc -swift-version 5 -default-isolation MainActor -o "$OUT" \
-  "$SRC"/Models/*.swift "$SRC"/Client/*.swift "$SRC"/App/{AppMode,AppState,ConnectionRules,ConnectionManager}.swift \
-  "$SRC"/Views/Control/{ControlRules,ControlModel}.swift "$SRC/Views/Care/CareRules.swift" \
-  "$SRC"/Views/Home/{HomeRules,PhRules}.swift "$SRC/Views/Climate/ClimateRules.swift" "$SRC/Views/Dashboard/TileAssessment.swift" \
+source "$FRONTEND/Tests/Support/swift-flags.sh"
+swiftc "${SWIFT_FLAGS[@]}" -o "$OUT" \
+  "$SRC"/Models/*.swift "$SRC"/Client/*.swift "$SRC/Views/Messages/MessagesRules.swift" "$SRC/Views/Messages/MessageRules.swift" "$SRC/Views/Events/EventRules.swift" "$SRC"/Views/History/{SimpleHistoryRules,HistorySeries}.swift "$SRC"/App/{AppMode,AppSection,AppState,ConnectionRules,ConnectionManager}.swift \
+  "$SRC"/Views/Control/{ControlRules,ControlModel}.swift "$SRC/Views/Care/CareRules.swift" "$SRC/Views/Care/AutoDosingRules.swift" \
+  "$SRC"/Views/Home/{HomeRules,PhRules,ValueRules}.swift "$SRC/Views/Climate/ClimateRules.swift" "$SRC/Views/Dashboard/TileAssessment.swift" \
   "$SRC"/Views/Settings/{SettingsMenu,SettingsRules,ThresholdRules,SettingsModel}.swift \
   "$FRONTEND/Tests/Support/ScriptedDeviceClient.swift" "$FRONTEND/Tests/ConnectionTests/main.swift" \
   2>&1 | grep -E "error|warning" | head -40 || true

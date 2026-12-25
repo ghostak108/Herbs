@@ -30,7 +30,7 @@ nonisolated enum ClimateRules {
         case .tooHumid: return "Die Luft ist zu feucht."
         case .tooDry: return "Die Luft ist zu trocken."
         case .dryRunProtection: return "Zu wenig Wasser im Tank."
-        case .failsafe: return "Das Gerät läuft im Sicherheitsmodus."
+        case .failsafe: return "Das Gerät läuft im Notprogramm."
         case .unknown: return "Aus einem anderen Grund."
         }
     }

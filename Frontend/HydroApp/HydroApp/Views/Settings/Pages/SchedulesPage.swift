@@ -19,9 +19,12 @@ struct SchedulesPage: View {
         Section {
             ForEach(model.binding(\.schedules.circulation, fallback: s.schedules.circulation)) { $row in
                 NavigationLink {
-                    CirculationScheduleForm(schedule: $row)
+                    CirculationScheduleForm(schedule: $row) { [id = row.id] in
+                        if let i = model.draft?.schedules.circulation.firstIndex(where: { $0.id == id }) { model.draft?.schedules.circulation.remove(at: i) }
+                    }
                 } label: {
-                    ScheduleRowLabel(title: "\(row.startLocal) bis \(row.endLocal)", detail: SettingsRules.daysSummary(row.days), enabled: row.enabled)
+                    ScheduleRowLabel(title: "\(row.startLocal) bis \(row.endLocal)", detail: [SettingsRules.daysSummary(row.days), SettingsRules.cycleSummary(row.cycle)].compactMap(\.self).joined(separator: " · "),
+                                     enabled: row.enabled)
                 }
             }
             .onDelete { model.draft?.schedules.circulation.remove(atOffsets: $0) }
@@ -31,10 +34,15 @@ struct SchedulesPage: View {
                 }
             } label: { Label("Zeitfenster hinzufügen", systemImage: "plus") }
             .disabled((model.draft?.schedules.circulation.count ?? 0) >= SettingsRules.maxScheduleRows)
+            // Unter dem Knopf: Erscheint der Hinweis, verschiebt sich nichts Antippbares.
+            if let warning = SettingsRules.circulationWarning(s.schedules.circulation) {
+                Label(warning, systemImage: "exclamationmark.triangle.fill").font(.callout).foregroundStyle(HydroColors.sunText)
+            }
         } header: {
             HerbsSectionTitle("Zeitplan Tauchpumpe")
         } footer: {
-            Text("Zeiten gelten in der Zeitzone des Geräts (\(s.timezone)). Die Zeitpläne laufen im Gerät, auch wenn die App aus ist. Höchstens \(SettingsRules.maxScheduleRows) Zeilen.")
+            Text("Zeiten gelten in der Zeitzone des Geräts (\(s.timezone)). Die Zeitpläne laufen im Gerät, auch wenn die App aus ist. Höchstens \(SettingsRules.maxScheduleRows) Einträge.")
+                .foregroundStyle(HydroColors.inkSecondary)
         }
     }
 
@@ -43,7 +51,9 @@ struct SchedulesPage: View {
         return Section {
             ForEach(model.binding(\.schedules.dosing, fallback: s.schedules.dosing)) { $row in
                 NavigationLink {
-                    DosingScheduleForm(schedule: $row, maxVolumeMl: maxVolume)
+                    DosingScheduleForm(schedule: $row, maxVolumeMl: maxVolume) { [id = row.id] in
+                        if let i = model.draft?.schedules.dosing.firstIndex(where: { $0.id == id }) { model.draft?.schedules.dosing.remove(at: i) }
+                    }
                 } label: {
                     ScheduleRowLabel(title: "\(row.timeLocal) · \(SettingsRules.number(row.volumeMl)) ml", detail: SettingsRules.daysSummary(row.days), enabled: row.enabled)
                 }
@@ -59,7 +69,8 @@ struct SchedulesPage: View {
         } header: {
             HerbsSectionTitle("Zeitplan Dosierung")
         } footer: {
-            Text("Zeitplan-Dosierungen unterliegen denselben Prüfungen wie manuelle (Mengen, Stundenlimit, Abstand). Wird eine abgelehnt, meldet das Gerät einen Alarm.")
+            Text("Zeitplan-Dosierungen unterliegen denselben Prüfungen wie manuelle (Mengen, Stundenlimit, Abstand). Wird eine abgelehnt, steht das unter „Ereignisse“.")
+                .foregroundStyle(HydroColors.inkSecondary)
         }
     }
 }
@@ -73,9 +84,9 @@ private struct ScheduleRowLabel: View {
         VStack(alignment: .leading, spacing: 2) {
             HStack {
                 Text(title).monospacedDigit()
-                if !enabled { Text("aus").font(.caption).foregroundStyle(.secondary) }
+                if !enabled { Text("aus").font(.caption).foregroundStyle(HydroColors.inkSecondary) }
             }
-            Text(detail).font(.caption).foregroundStyle(.secondary)
+            Text(detail).font(.caption).foregroundStyle(HydroColors.inkSecondary)
         }
         .accessibilityElement(children: .combine)
         .opacity(enabled ? 1 : 0.6)

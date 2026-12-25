@@ -20,6 +20,8 @@ final class ControlModel {
 
     private(set) var isSending = false
     private(set) var feedback: ControlFeedback?
+    /// Bestätigte Befehle ohne Erfolgskarte (einfache Ansicht, Start einer Dosierung); Auslöser der Haptik.
+    private(set) var quietSuccesses = 0
     /// Gewünschte Dosiermenge (ml), vom UI per Stepper geändert.
     var volumeMl: Double = 1.0
 
@@ -33,14 +35,15 @@ final class ControlModel {
     // MARK: Befehle
 
     /// `plainLanguage`: Texte der einfachen Ansicht („Pumpe“ statt „Tauchpumpe“, Alltagsfehler).
-    func setCirculation(_ mode: CirculationSetMode, plainLanguage: Bool = false) async {
+    /// `pauseSeconds` nur bei `.off`; ohne Angabe pausiert das Gerät 1 h.
+    func setCirculation(_ mode: CirculationSetMode, plainLanguage: Bool = false, pauseSeconds: Int? = nil) async {
         let label: String = switch mode {
         case .on: "Tauchpumpe eingeschaltet."
-        case .off: "Tauchpumpe ausgeschaltet."
+        case .off: "Tauchpumpe für 1 Stunde pausiert."
         case .auto: "Tauchpumpe folgt wieder dem Zeitplan."
         }
         // E3: In „Pflege“ zeigen Knopf (Pause/Weiter) und Statuspille den neuen Zustand; nur Fehler bekommen eine Karte.
-        await send(.circulationSet(mode), errorText: Self.errorText(plain: plainLanguage), showSuccess: !plainLanguage) { _ in label }
+        await send(.circulationSet(mode), durationS: pauseSeconds, errorText: Self.errorText(plain: plainLanguage), showSuccess: !plainLanguage) { _ in label }
     }
 
     /// Fehlertext-Umsetzer der einfachen Ansicht (`nil` = Standard der Entwickleransicht).
@@ -51,11 +54,8 @@ final class ControlModel {
 
     func startDosing() async {
         let ml = volumeMl
-        await send(.dosingStart(volumeMl: ml)) { response in
-            var text = "Dosierung von \(ControlRules.number(response.volumeMl ?? ml)) ml gestartet."
-            if let s = response.estimatedDurationS { text += " Dauer etwa \(s.rounded().clampedInt) s." }
-            return text
-        }
+        // Keine Erfolgskarte: Die Karte zeigt „Läuft“, und die Meldung läge bei großer Schrift genau darüber (C63).
+        await send(.dosingStart(volumeMl: ml), showSuccess: false) { _ in "" }
     }
 
     func stopDosing(plainLanguage: Bool = false) async {
@@ -100,17 +100,20 @@ final class ControlModel {
         defer { isSending = false }
 
         let epoch = app.deviceEpoch
+        let begin = ContinuousClock.now
         var rev = settings.settingsRev
         for attempt in 0..<2 {
             do {
                 var patch = SettingsPatch(settingsRev: rev)
                 try build(&patch)
                 let saved = try await app.client.updateSettings(patch)
+                AppLog.note(.control, "Einstellung gesichert", since: begin)
                 guard epoch == app.deviceEpoch else { return }   // Antwort eines früheren Geräts
                 app.adoptSettings(saved)
                 return  // E4: keine Erfolgskarte, Rhythmus-Zeile und Schalter zeigen den neuen Zustand; Fehlerkarten bleiben
 
             } catch let error as DeviceError {
+                AppLog.problem(.control, "Einstellung nicht gesichert", error, since: begin)
                 guard epoch == app.deviceEpoch else { return }
                 if error.code == "rev_conflict", attempt == 0 {
                     if let device = error.conflictSettings {
@@ -137,23 +140,27 @@ final class ControlModel {
     /// nicht doppelt ausführt. Alle anderen Fehler werden nicht wiederholt.
     /// `errorText` ersetzt bei Bedarf den Fehlertext (einfache Ansicht); Standard ist `ControlRules.message`.
     @discardableResult
-    func send(_ command: ControlCommand, errorText: ((DeviceError) -> String)? = nil, showSuccess: Bool = true,
+    func send(_ command: ControlCommand, durationS: Int? = nil, errorText: ((DeviceError) -> String)? = nil, showSuccess: Bool = true,
               success: (ControlResponse) -> String) async -> ControlResponse? {
         guard !isSending else { return nil }
         isSending = true
         feedback = nil
         defer { isSending = false }
 
-        let request = ControlRequest(command: command)
+        let request = ControlRequest(command: command, durationS: durationS)
+        let begin = ContinuousClock.now
+        AppLog.note(.control, command.logWord)
         var attempt = 0
         while true {
             attempt += 1
             do {
                 let response = try await app.client.control(request)
-                if showSuccess { feedback = ControlFeedback(kind: .success, text: success(response)) }
+                AppLog.note(.control, "Befehl angenommen", since: begin)
+                if showSuccess { feedback = ControlFeedback(kind: .success, text: success(response)) } else { quietSuccesses += 1 }
                 await app.refreshState()
                 return response
             } catch let error as DeviceError {
+                AppLog.problem(.control, "Befehl gescheitert", error, since: begin)
                 if error == .timeout, attempt < maxAttempts { continue }
                 feedback = ControlFeedback(kind: .failure, text: (errorText ?? ControlRules.message(for:))(error))
                 await app.refreshState()

@@ -362,7 +362,7 @@ do {
     let manual = try await mock.control(ControlRequest(command: .circulationSet(.off)))
     check(manual.circulation?.on == false && manual.circulation?.mode == .off, "Pumpe manuell aus")
     await expectError("circulation_off", status: 409, "Dosierung bei Pumpe aus") {
-        clock.advance(3600)
+        clock.advance(3590) // die Pause ohne Angabe endet nach 3600 s (v1.5)
         _ = try await mock.control(dosing(1))
     }
     _ = try await mock.control(ControlRequest(command: .circulationSet(.auto)))
@@ -404,7 +404,7 @@ do {
     let raised = try await mock.history(from: wednesdayNoon.addingTimeInterval(-30 * 86_400), to: wednesdayNoon, resolution: 60, fields: [.lux])
     check(raised.points.count <= 1000 && raised.resS > 60, "res wird angehoben (res_s=\(raised.resS), Punkte=\(raised.points.count))")
     let auto = try await mock.history(from: wednesdayNoon.addingTimeInterval(-7 * 86_400), to: wednesdayNoon, resolution: nil, fields: nil)
-    check(auto.points.count <= 500 && auto.fields.count == 6 && !auto.fields.contains("ph"), "ohne res: ≤ 500 Punkte, alle installierten Felder")
+    check(auto.points.count <= 500 && auto.fields.count == 7 && auto.fields.contains("air_pressure_hpa") && !auto.fields.contains("ph"), "ohne res: ≤ 500 Punkte, alle installierten Felder")
     let tiny = try await mock.history(from: wednesdayNoon.addingTimeInterval(-600), to: wednesdayNoon, resolution: 1, fields: [.lux])
     check(tiny.resS == 10 && tiny.points.count == 60, "res unter Rohintervall wird auf 10 s angehoben")
     let future = try await mock.history(from: clock.now, to: clock.now.addingTimeInterval(600), resolution: 60, fields: [.lux])
@@ -511,9 +511,9 @@ do {
     let s6 = try await mock.state()
     check([Metric.airTempC, .airHumidityPct, .airPressureHpa].allSatisfy { s6.sensorStatus[$0] == .notInstalled && s6.measurements[$0] == nil }, "ohne Klimasensor: not_installed")
 
-    // Verlauf bleibt wie bisher (neue Felder nur auf Anfrage), Wasserstand ohne Sensor leer.
+    // Verlauf ohne `fields`: alle verbauten Messgrößen, Wasserstand ohne Sensor nicht.
     let hist = try await makeMock(TestClock(wednesdayNoon)).history(from: wednesdayNoon.addingTimeInterval(-3600), to: wednesdayNoon, resolution: nil, fields: nil)
-    check(!hist.fields.contains("air_pressure_hpa") && !hist.fields.contains("water_level_pct"), "Standardverlauf unverändert")
+    check(hist.fields.contains("air_pressure_hpa") && !hist.fields.contains("water_level_pct"), "Standardverlauf: alle verbauten Messgrößen")
 }
 
 // MARK: 3. Live-Kanal

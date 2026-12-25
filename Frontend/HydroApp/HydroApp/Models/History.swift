@@ -77,14 +77,32 @@ nonisolated struct DeviceEvent: Codable, Sendable, Equatable, Identifiable {
 
     /// Führt nachgeladene mit bekannten Ereignissen zusammen: jede Kennung einmal, neueste zuerst, höchstens `limit`.
     /// Ereignisse ohne gültige Uhrzeit stehen vorn: `GET /events` liefert sie nicht nach, sie dürfen nicht herausfallen.
-    static func merged(_ known: [DeviceEvent], with loaded: [DeviceEvent], limit: Int) -> [DeviceEvent] {
+    /// Was vor `since` liegt, fällt weg. Wird es zu viel, gehen zuerst Schaltungen nach Zeitplan, nie ein Alarm an ihrer Stelle.
+    static func merged(_ known: [DeviceEvent], with loaded: [DeviceEvent], limit: Int, since: Date = .distantPast) -> [DeviceEvent] {
         var seen = Set<String>()
         let unique = (loaded + known).filter { seen.insert($0.id).inserted }
         let undated = unique.filter { !$0.tUtc.isDeviceTimeSet }
-        let dated = unique.filter(\.tUtc.isDeviceTimeSet).enumerated()
+        let dated = unique.filter { $0.tUtc.isDeviceTimeSet && $0.tUtc >= since }.enumerated()
             .sorted { ($1.element.tUtc, $0.offset) < ($0.element.tUtc, $1.offset) }   // gleiche Sekunde: Reihenfolge bleibt
             .map(\.element)
-        return Array((undated + dated).prefix(limit))
+        let all = undated + dated
+        guard all.count > limit else { return all }
+        var routineLeft = Swift.max(0, limit - all.filter { !$0.isRoutine }.count)
+        return Array(all.filter { event in
+            guard event.isRoutine else { return true }
+            routineLeft -= 1
+            return routineLeft >= 0
+        }.prefix(limit))
+    }
+
+    /// Alltag nach Plan: Die Pumpe schaltet nach Zeitplan, oder das Düngen wartet, weil sie gerade steht.
+    /// Bis zu 96-mal am Tag; im Standardmodus nicht gezeigt.
+    var isRoutine: Bool {
+        switch type {
+        case "circulation_changed": data["reason"]?.string == CirculationReason.schedule.rawValue
+        case "auto_dosing_blocked": data["reason"]?.string == AutoDosingBlockReason.pumpOff.rawValue
+        default: false
+        }
     }
 
     enum CodingKeys: String, CodingKey {

@@ -1,17 +1,17 @@
 import SwiftUI
 
-/// Leerzustand im Herbs-Look: Blatt-Illustration (wiegt sich sanft), Serif-Titel und ein erklärender Satz.
+/// Leerzustand im Herbs-Look: Blatt-Illustration (wiegt sich beim Erscheinen aus und steht dann still), Serif-Titel und ein erklärender Satz.
 /// Für „nichts los“-Zustände, die gut sind („alles ruhig“); Fehler und fehlende Verbindung bleiben bei `NoConnectionView`.
 struct HerbsEmptyState: View {
     let title: String
     let message: String
-    @State private var sway = false
+    @State private var settled = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(spacing: 14) {
-            LeafOrnament(size: 120, color: HydroColors.green, opacity: 0.7)
-                .rotationEffect(.degrees(sway ? 3 : -3), anchor: .bottomLeading)
+            LeafOrnament(size: 120, color: HydroColors.brand, opacity: 0.7)
+                .rotationEffect(.degrees(settled || reduceMotion ? 0 : -9), anchor: .bottomLeading)
                 .padding(.bottom, 4)
             Text(title).font(.herbsHero).foregroundStyle(HydroColors.ink)
                 .multilineTextAlignment(.center)
@@ -24,8 +24,8 @@ struct HerbsEmptyState: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .accessibilityElement(children: .combine)
         .onAppear {
-            guard !reduceMotion else { return }
-            withAnimation(.easeInOut(duration: 3.2).repeatForever(autoreverses: true)) { sway = true }
+            // Einmal ausschwingen statt endlos wiegen: kostet danach keinen Strom (vorher 3 % CPU auf einer leeren Seite).
+            withAnimation(reduceMotion ? nil : .spring(duration: 1.4, bounce: 0.6)) { settled = true }
         }
     }
 }

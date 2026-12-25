@@ -7,7 +7,7 @@ struct StaleLabel: View {
     var body: some View {
         TimelineView(.periodic(from: .now, by: 30)) { context in
             if let text = HomeRules.staleText(since: since, now: context.date) {
-                Text(text).font(.caption).foregroundStyle(.secondary)
+                Text(text).font(.caption).foregroundStyle(HydroColors.inkSecondary)
             }
         }
     }

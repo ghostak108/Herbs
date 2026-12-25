@@ -6,7 +6,8 @@ FRONTEND="$(cd "$(dirname "$0")/.." && pwd)"
 SRC="$FRONTEND/HydroApp/HydroApp"
 OUT="$(mktemp -d)/paging-tests"
 
-swiftc -swift-version 5 -default-isolation MainActor -o "$OUT" \
+source "$FRONTEND/Tests/Support/swift-flags.sh"
+swiftc "${SWIFT_FLAGS[@]}" -o "$OUT" \
   "$SRC/Views/Home/PagingRules.swift" "$FRONTEND/Tests/PagingTests/main.swift" 2>&1 | grep -E "error|warning" | head -40 || true
 
 "$OUT"

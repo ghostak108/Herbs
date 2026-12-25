@@ -58,7 +58,7 @@ nonisolated enum EventRules {
             let mode: String
             switch d["mode"]?.string {
             case "on": mode = "Modus: An"
-            case "off": mode = "Modus: Aus"
+            case "off": mode = "Modus: pausiert"
             case "auto": mode = "Modus: Zeitplan"
             default: mode = ""
             }
@@ -70,10 +70,10 @@ nonisolated enum EventRules {
         case "settings_changed":
             return .init(title: "Einstellungen geändert", detail: nil, symbol: "gearshape.fill", tone: .normal)
         case "failsafe_entered":
-            return .init(title: "Sicherheitsmodus aktiv", detail: "Das Gerät hat die Pumpen in einen sicheren Zustand gesetzt.",
+            return .init(title: "Notprogramm läuft", detail: "Das Gerät hat die Pumpen in einen sicheren Zustand gesetzt.",
                          symbol: "shield.lefthalf.filled.trianglebadge.exclamationmark", tone: .critical)
         case "failsafe_left":
-            return .init(title: "Sicherheitsmodus beendet", detail: nil, symbol: "shield.fill", tone: .good)
+            return .init(title: "Notprogramm beendet", detail: nil, symbol: "shield.fill", tone: .good)
         default:
             return .init(title: "Ereignis: \(event.type)", detail: nil, symbol: "questionmark.circle", tone: .normal)
         }
@@ -144,6 +144,9 @@ nonisolated enum EventRules {
         switch reason {
         case "manual": "manuell"
         case "schedule": "nach Zeitplan"
+        case "failsafe": "Notprogramm"
+        case "dry_run_protection": "Trockenlaufschutz"
+        case "dosing": "zum Düngen"
         case nil: nil
         default: reason
         }

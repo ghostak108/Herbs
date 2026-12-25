@@ -56,13 +56,20 @@ func run() async {
     check(app.state?.actuators.circulation.on == true && app.state?.actuators.circulation.mode == .on, "State zeigt Pumpe an")
     await model.setCirculation(.auto)
     check(app.state?.actuators.circulation.mode == .auto, "zurück auf Zeitplan")
+    // Haptik (C42): nur eigene, bestätigte Befehle ohne Erfolgskarte zählen.
+    check(model.quietSuccesses == 0, "mit Erfolgskarte zählt der stille Erfolg nicht")
+    await model.setCirculation(.off, plainLanguage: true)
+    check(model.quietSuccesses == 1 && model.feedback == nil, "einfache Ansicht: stiller Erfolg, keine Karte")
+    _ = try? await mock.control(ControlRequest(command: .circulationSet(.auto)))
+    await app.refreshState()
+    check(app.state?.actuators.circulation.mode == .auto && model.quietSuccesses == 1, "Wechsel am Gerät löst nichts aus")
     // Ab hier läuft die Dosierung; im Modus „auto“ hinge das von der Uhrzeit ab (siehe makeEnvironment).
     await model.setCirculation(.on)
 
     // 3. Dosierung: Erfolg, danach Stopp
     model.volumeMl = 2.5
     await model.startDosing()
-    check(model.feedback?.kind == .success && model.feedback?.text.contains("2,5 ml") == true, "Dosierung gestartet: \(model.feedback?.text ?? "-")")
+    check(model.feedback == nil && model.quietSuccesses == 2, "Dosierung gestartet: keine Karte über „Läuft“")
     check(app.state?.actuators.dosing.state == .running, "State: Dosierung läuft")
     await model.startDosing()
     check(model.feedback?.kind == .failure && model.feedback?.text == DeviceError.api(409, "dosing_busy").germanMessage, "zweite Dosierung: dosing_busy (\(model.feedback?.text ?? "-"))")
@@ -122,6 +129,33 @@ func run() async {
     let second = try? await mock.control(request)
     check(first != nil && first == second, "gleiche request_id: gleiche Antwort ohne zweite Ausführung")
     check(second?.jobId == first?.jobId, "gleiche job_id")
+
+    // 10. Sperren ohne frischen Stand (C63) und Sätze der Karten
+    check(DataStatus.allCases.filter(\.allowsDosing) == [.current], "dosieren nur mit frischem Stand")
+    check(DataStatus.allCases.filter(\.allowsSwitching) == [.current, .updating], "Pumpe: kurzes Nachladen sperrt nicht")
+    func circ(_ on: Bool, _ mode: CirculationMode, _ reason: CirculationReason) -> Circulation {
+        var c = app.state!.actuators.circulation
+        c.on = on; c.mode = mode; c.reason = reason; c.remainingS = mode == .off ? 3600 : nil
+        return c
+    }
+    let now = Date()
+    func line(_ c: Circulation, _ data: DataStatus = .current) -> CareLine { ControlStatusRules.circulationLine(c, data: data, receivedAt: now, now: now) }
+    check(line(circ(true, .auto, .schedule)) == CareLine(.good, "An", "nach Zeitplan"), "Tauchpumpe an nach Plan")
+    check(line(circ(false, .off, .manual)) == CareLine(.notice, "Pausiert", "noch etwa 1 Stunde"), "Pause mit Restzeit: \(line(circ(false, .off, .manual)))")
+    check(line(circ(false, .auto, .dryRunProtection)).level == .action, "Trockenlaufschutz ist rot")
+    check(line(circ(true, .failsafe, .failsafe)).word == "Notprogramm", "Notprogramm beim Namen")
+    for data in DataStatus.allCases where data != .current {
+        check(line(circ(true, .on, .manual), data).level != .good, "alter Stand nie grün: \(data)")
+        var d = app.state!.actuators.dosing
+        d.state = .running
+        check(ControlStatusRules.dosingLine(d, data: data).level != .good, "Düngerpumpe, alter Stand nie grün: \(data)")
+    }
+    let source = try! String(contentsOfFile: #filePath.replacingOccurrences(of: "Tests/ControlTests/main.swift", with: "HydroApp/HydroApp/Views/Control/ControlView.swift"), encoding: .utf8)
+    check(source.contains("(!running && (maxVolume == nil || !app.dataStatus.allowsDosing))"), "„Stoppen“ hängt nicht am Stand der Daten")
+
+    // 11. Tagesgrenze heißt nicht Stundenlimit
+    let day = DeviceError.api(409, "dosing_limit_reached", details: ["window": .string("day"), "limit_ml": .number(20), "used_ml": .number(20)])
+    check(ControlRules.message(for: day) == "Tageslimit für die Dosierung erreicht. (20 von 20 ml heute)", "Tageslimit: \(ControlRules.message(for: day))")
 
 }
 

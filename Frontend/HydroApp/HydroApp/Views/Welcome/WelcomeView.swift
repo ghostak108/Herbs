@@ -2,12 +2,14 @@ import SwiftUI
 
 /// Willkommensbildschirm: nur die Titelseite wie die Vorlage. „Einrichten“ startet die geführte Einrichtung (`SetupView`),
 /// „Überspringen“ schließt sie (A8: Ausweg von Anfang an, Tun statt Lesen).
-/// `onFinish(true)` = „Einrichten“, `onFinish(false)` = „Überspringen“.
+/// `onSetup` bekommt den Punkt, an dem der Finger aufsetzte (global), ohne Finger (VoiceOver, Tastatur) die Knopfmitte.
 struct WelcomeView: View {
-    let onFinish: (_ startSetup: Bool) -> Void
+    let onSetup: (CGPoint) -> Void
+    let onSkip: () -> Void
 
     @State private var grown = false
-    @State private var breathing = false
+    @State private var buttonFrame = CGRect.zero
+    @State private var touch: CGPoint?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -20,20 +22,31 @@ struct WelcomeView: View {
         .onAppear {
             guard !reduceMotion else { grown = true; return }
             withAnimation(.easeOut(duration: 1.1)) { grown = true }
-            withAnimation(.easeInOut(duration: 2).repeatForever(autoreverses: true).delay(1.2)) { breathing = true }
         }
     }
 
     private var bottomBar: some View {
         VStack(spacing: 16) {
-            HerbsButton(title: "Einrichten") { onFinish(true) }
-                .scaleEffect(breathing && !reduceMotion ? 1.025 : 1)
-            Button("Überspringen") { onFinish(false) }
-                .font(.callout).dynamicTypeSize(...DynamicTypeSize.accessibility1).foregroundStyle(HerbsColors.cream).frame(minHeight: 44)
+            Button("Einrichten", action: start)
+                .buttonStyle(PillButtonStyle(kind: .cream))
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { buttonFrame = $0 }
+                // Merkt sich nur den Ort. Auslösen bleibt beim Knopf, so behält er Druckkante und Bedienungshilfen.
+                .simultaneousGesture(DragGesture(minimumDistance: 0, coordinateSpace: .global).onChanged { touch = $0.startLocation })
+            Button(action: onSkip) {
+                // Höhe in der Beschriftung: Außen am Knopf wäre nur der Text antippbar.
+                Text("Überspringen").padding(.horizontal, 16).frame(minHeight: 44).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .font(.callout).dynamicTypeSize(...DynamicTypeSize.accessibility1).foregroundStyle(HerbsColors.cream)
         }
         .padding(.horizontal, 28).padding(.bottom, 12)
         .frame(maxWidth: 520)
         .frame(maxWidth: .infinity)
+    }
+
+    /// Knopf und Geste melden sich beim Loslassen fast gleichzeitig, die Reihenfolge ist nicht fest. Deshalb erst danach den Ort lesen.
+    private func start() {
+        Task { onSetup(touch ?? CGPoint(x: buttonFrame.midX, y: buttonFrame.midY)) }
     }
 
     private var titlePage: some View {
@@ -41,8 +54,7 @@ struct WelcomeView: View {
         ScrollView {
         VStack(spacing: 28) {
             Spacer()
-            HerbsLogo(size: 84)
-                .scaleEffect(grown ? 1 : 0.6, anchor: .bottom).opacity(grown ? 1 : 0)
+            GrowingHerbsLogo(size: 84)
             HerbsWordmark(tagline: WelcomeRules.tagline, uppercaseTagline: false)
                 .fixedSize(horizontal: false, vertical: true)
                 .opacity(grown ? 1 : 0).offset(y: grown ? 0 : 10)
@@ -60,4 +72,4 @@ struct WelcomeView: View {
     }
 }
 
-#Preview("Willkommen") { WelcomeView { _ in } }
+#Preview("Willkommen") { WelcomeView(onSetup: { _ in }, onSkip: {}) }

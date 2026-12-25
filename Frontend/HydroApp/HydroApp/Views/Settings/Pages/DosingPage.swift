@@ -41,18 +41,21 @@ struct DosingPage: View {
                 StepperLabel(title: "Mindestabstand", value: "\(model.draft?.dosing.minIntervalS ?? 0) s")
             }
             HerbsToggleRow(isOn: model.binding(\.dosing.requireCirculation, fallback: s.dosing.requireCirculation)) { Text("Nur bei laufender Tauchpumpe dosieren") }
-            LabeledContent("Kalibrierung", value: steps > 0 ? "\(SettingsRules.number(steps)) Schritte/ml" : "nicht kalibriert")
+            HerbsValueRow("Kalibrierung", value: steps > 0 ? "\(SettingsRules.number(steps)) Schritte/ml" : "nicht kalibriert")
             Button { showCalibration = true } label: {
-                Label("Anderen Dünger verwenden …", systemImage: "scalemass")
+                Label("Düngerpumpe einmessen …", systemImage: "scalemass")
             }
             if SettingsRules.canResetToFactory(s.dosing) {
                 Button(role: .destructive) { confirmFactoryReset = true } label: {
-                    Label("Zurück auf Werk", systemImage: "arrow.uturn.backward")
+                    Label("Zurück auf Werk", systemImage: "arrow.uturn.backward").foregroundStyle(HydroColors.alert)
                 }
             }
-            if let resetFailure { Label(resetFailure, systemImage: "exclamationmark.octagon.fill").font(.callout).foregroundStyle(.red) }
+            if let resetFailure { Label(resetFailure, systemImage: "exclamationmark.octagon.fill").font(.callout).foregroundStyle(HydroColors.alert) }
+        } header: {
+            HerbsIntro(SettingsPage.dosing.intro)
         } footer: {
-            Text("1 Schritt = 10 ms Laufzeit der Dosierpumpe. Die Hardgrenzen sind fest im Gerät: höchstens \(SettingsRules.number(hard.maxSingleMl)) ml je Dosierung und \(SettingsRules.number(hard.maxPerHourMl)) ml je Stunde. Die Kalibrierung wird sofort ins Gerät geschrieben, alles andere erst mit „Sichern“.")
+            Text("1 Schritt = 10 ms Laufzeit der Düngerpumpe. Die festen Grenzen des Geräts: höchstens \(SettingsRules.number(hard.maxSingleMl)) ml je Dosierung und \(SettingsRules.number(hard.maxPerHourMl)) ml je Stunde. Die Kalibrierung wird sofort ins Gerät geschrieben, alles andere erst mit „Sichern“.")
+                .foregroundStyle(HydroColors.inkSecondary)
         }
     }
 }
@@ -67,7 +70,7 @@ private struct StepperLabel: View {
         AdaptiveStack(spacing: 4) {
             Text(title)
             Spacer(minLength: 8)
-            Text(value).foregroundStyle(.secondary)
+            Text(value).foregroundStyle(HydroColors.inkSecondary)
         }
     }
 }

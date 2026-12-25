@@ -17,10 +17,10 @@ enum LevelDisplayMode: String, CaseIterable, Identifiable {
 extension TileLevel {
     var color: Color {
         switch self {
-        case .normal: .green
-        case .warning: .orange
-        case .critical: .red
-        case .unavailable: .gray
+        case .normal: HydroColors.green
+        case .warning: HydroColors.sunText
+        case .critical: HydroColors.alert
+        case .unavailable: HydroColors.inkSecondary
         }
     }
 
@@ -33,30 +33,6 @@ extension TileLevel {
         case .unavailable: "slash.circle"
         }
     }
-
-    var accessibilityName: String {
-        switch self {
-        case .normal: "in Ordnung"
-        case .warning: "Warnung"
-        case .critical: "kritisch"
-        case .unavailable: "nicht verfügbar"
-        }
-    }
-}
-
-extension Metric {
-    var symbol: String {
-        switch self {
-        case .airTempC: "thermometer.medium"
-        case .airHumidityPct: "humidity"
-        case .lux: "sun.max"
-        case .waterTempC: "drop.fill"
-        case .ecMsCm: "bolt.fill"
-        case .ph: "testtube.2"
-        case .levelPct, .waterLevelPct: "water.waves"
-        case .airPressureHpa: "gauge.medium"
-        }
-    }
 }
 
 /// Gemeinsamer Kartenrahmen: dezente Füllung, bei Warnung farbiger Rand.
@@ -66,14 +42,14 @@ struct CardBackground: ViewModifier {
 
     func body(content: Content) -> some View {
         content
+            .foregroundStyle(HydroColors.ink)
             .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(HydroColors.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-            .background((tint ?? .clear).opacity(0.14), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .background(HydroColors.card, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+            .background((tint ?? .clear).opacity(0.14), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
             .overlay {
-                if let tint {
-                    RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(tint.opacity(0.6), lineWidth: 1.5)
-                }
+                RoundedRectangle(cornerRadius: 24, style: .continuous)
+                    .strokeBorder(tint?.opacity(0.6) ?? HydroColors.edge, lineWidth: tint == nil ? 1 : 1.5)
             }
             .shadow(color: scheme == .light ? .black.opacity(0.08) : .clear, radius: 10, y: 3)
     }
@@ -94,13 +70,13 @@ struct MetricTile: View {
     private var isSwitchLevel: Bool { metric == .levelPct && levelMode == .switchOnly }
 
     /// Alte Werte: neutral statt grün. Warnungen behalten ihre Farbe.
-    private var color: Color { assessment.level == .normal && !assessment.looksGood ? .gray : assessment.level.color }
+    private var color: Color { assessment.level == .normal && !assessment.looksGood ? HydroColors.inkSecondary : assessment.level.color }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Label(metric.title, systemImage: metric.symbol)
+            Label(metric.title, systemImage: HomeRules.symbol(for: metric))
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(HydroColors.inkSecondary)
                 .lineLimit(2)
 
             valueView
@@ -116,12 +92,12 @@ struct MetricTile: View {
                 Image(systemName: assessment.level == .normal && !assessment.looksGood ? "clock" : assessment.level.symbol).foregroundStyle(color)
             }
                 .font(.caption)
-                .foregroundStyle(assessment.level == .normal ? Color.secondary : assessment.level.color)
+                .foregroundStyle(assessment.level == .normal ? HydroColors.inkSecondary : assessment.level.color)
                 .lineLimit(2)
         }
         .cardBackground(tint: assessment.level == .normal ? nil : assessment.level.color)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(metric.title), \(spokenValue), \(assessment.isCurrent ? "" : "zuletzt ")\(assessment.level.accessibilityName)")
+        .accessibilityLabel("\(metric.title), \(spokenValue), \(assessment.spokenState)")
     }
 
     @ViewBuilder
@@ -137,14 +113,14 @@ struct MetricTile: View {
                         .monospacedDigit()
                         .contentTransition(.numericText())
                     if !metric.unit.isEmpty {
-                        Text(metric.unit).font(.callout).foregroundStyle(.secondary)
+                        Text(metric.unit).font(.callout).foregroundStyle(HydroColors.inkSecondary)
                     }
                 }
             }
         } else {
             Text("–")
                 .font(.system(.title, design: .rounded, weight: .semibold))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(HydroColors.inkSecondary)
         }
     }
 

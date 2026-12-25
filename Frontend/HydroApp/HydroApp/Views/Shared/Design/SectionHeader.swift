@@ -16,7 +16,7 @@ struct SectionHeader: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
                 if let systemImage {
-                    Image(systemName: systemImage).foregroundStyle(HydroColors.green).accessibilityHidden(true)
+                    Image(systemName: systemImage).foregroundStyle(HydroColors.brand).accessibilityHidden(true)
                 }
                 Text(title).herbsCardTitleStyle().foregroundStyle(HydroColors.ink)
             }

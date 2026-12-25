@@ -18,6 +18,16 @@ enum ConnectionStatus: Sendable {
         case .disconnected: "getrennt"
         }
     }
+
+    /// Für das Protokoll.
+    var logWord: StaticString {
+        switch self {
+        case .live: "live"
+        case .restOnly: "nur REST"
+        case .faulty: "gestört"
+        case .disconnected: "getrennt"
+        }
+    }
 }
 
 /// Zentraler Zustand der App. Spricht das Gerät ausschließlich über `DeviceClient` an.
@@ -27,16 +37,24 @@ final class AppState {
     private(set) var client: any DeviceClient
 
     var selection: AppSection = .dashboard
+    /// Karte, zu der der einfache Verlauf beim nächsten Öffnen springt (Tipp auf einen Wert in Start). Er setzt es danach zurück.
+    var historyTarget: Metric?
     /// Einrichtung (N3) erneut öffnen, z. B. aus den Einstellungen. `ContentView` zeigt sie und setzt es zurück.
     var showSetup = false
-    private(set) var connection: ConnectionStatus = .disconnected
+    private(set) var connection: ConnectionStatus = .disconnected {
+        didSet { if connection != oldValue { AppLog.note(.connection, connection.logWord) } }
+    }
     private(set) var deviceInfo: DeviceInfo?
     private(set) var state: DeviceState?
     private(set) var settings: DeviceSettings?
     /// `true`, solange `settings` nur aus dem lokalen Zwischenspeicher stammt (noch nicht vom Gerät bestätigt).
     private(set) var settingsFromCache = false
-    /// Neueste zuerst, höchstens `maxRecentEvents`.
+    /// Letzte 7 Tage, neueste zuerst, höchstens `maxRecentEvents` (dann fallen Schaltungen nach Zeitplan zuerst weg).
     private(set) var recentEvents: [DeviceEvent] = []
+    /// Die letzten 7 Tage wurden von diesem Gerät schon einmal vollständig geladen. Vorher wäre „nichts passiert“ geraten.
+    private(set) var hasAllEvents = false
+    /// Das letzte Laden der Ereignisse ist gescheitert. Bleibt bis zum Erfolg stehen, auch während die App alle 5 s nachfragt.
+    private(set) var eventsFailed = false
     private(set) var lastError: DeviceError?
     /// Wann zuletzt ein Zustand vom Gerät ankam (REST oder Live): Grundlage für „Stand vor X Min“.
     private(set) var lastDataAt: Date?
@@ -59,7 +77,14 @@ final class AppState {
     /// Alle Werte sind erfunden. Hängt am laufenden Client, nicht an der gespeicherten Auswahl.
     var isSimulated: Bool { client is MockDeviceClient }
 
-    private let maxRecentEvents = 100
+    /// `limit` je Abfrage (Höchstwert laut API.md Abschnitt 5) und Obergrenze der Liste. Gerechnet: Der Rhythmus
+    /// „Jungpflanzen“ schaltet 96-mal am Tag, also 672-mal in 7 Tagen, dazu Sperren und Alarme.
+    private static let eventPageSize = 500
+    private static let maxEventPages = 8
+    private let maxRecentEvents = 2000
+    private static let eventSpan: TimeInterval = 7 * 86_400
+    /// Zwischen den bekannten Ereignissen kann etwas fehlen (letztes Laden gescheitert): dann ganz neu laden.
+    private var eventsHaveGap = true
     private var cache: SettingsCache?
     private let fallbackInterval: Duration
     /// Ab diesem Alter gelten Werte als veraltet: 10 s Stille bis zum Abbruch (API.md Abschnitt 7) plus
@@ -81,6 +106,8 @@ final class AppState {
     private var liveTask: Task<Void, Never>?
     private var fallbackTask: Task<Void, Never>?
     private var expiryTask: Task<Void, Never>?
+    /// Beginn des Verbindens, bis der erste Zustand da ist (nur fürs Protokoll).
+    @ObservationIgnored private var waitingSince: ContinuousClock.Instant?
 
     /// `cache`: lokaler Zwischenspeicher der Einstellungen (in Tests `nil`).
     /// `fallbackInterval`: Abstand des REST-Rückfalls, `staleAfter`: Höchstalter der Werte (beide in Tests kürzer).
@@ -118,6 +145,9 @@ final class AppState {
         settings = nil
         settingsFromCache = false
         recentEvents = []
+        hasAllEvents = false
+        eventsFailed = false
+        eventsHaveGap = true
         lastError = nil
         loadFromCache()
         start()
@@ -128,6 +158,7 @@ final class AppState {
     /// Startet Live-Kanal und REST-Rückfall. Mehrfacher Aufruf ist harmlos.
     func start() {
         guard liveTask == nil else { return }
+        waitingSince = .now
         liveTask = Task { [weak self] in
             guard let self else { return }
             await self.loadInitialData()
@@ -210,7 +241,9 @@ final class AppState {
             } catch {
                 guard gen == generation else { return }
                 missing.insert(part)
-                guard report(error, from: gen), lastError?.gotResponse == true else { return }
+                guard report(error, from: gen) else { return }
+                if part == .events { eventsFailed = true }
+                guard lastError?.gotResponse == true else { return }
             }
         }
     }
@@ -226,10 +259,39 @@ final class AppState {
             // Nur bei echter Abweichung übernehmen.
             if settingsFromCache || settings?.settingsRev != fresh.settingsRev { adoptSettings(fresh) }
         case .events:
-            let now = Date()
-            let loaded = try await client.events(from: now.addingTimeInterval(-7 * 86_400), to: now.addingTimeInterval(60), limit: maxRecentEvents)
-            if gen == generation { recentEvents = DeviceEvent.merged(recentEvents, with: loaded, limit: maxRecentEvents) }
+            try await loadEvents(gen)
         }
+    }
+
+    /// Lädt die letzten 7 Tage seitenweise, neueste zuerst. Nach einer kurzen Unterbrechung reicht die erste Seite:
+    /// Ist ihr ältestes Ereignis schon bekannt, schließt sie lückenlos an.
+    private func loadEvents(_ gen: Int) async throws {
+        let now = Date()
+        let from = now.addingTimeInterval(-Self.eventSpan)
+        var to = now.addingTimeInterval(60)
+        let mayStopEarly = !eventsHaveGap
+        eventsHaveGap = true
+        for _ in 0..<Self.maxEventPages {
+            let page = try await client.events(from: from, to: to, limit: Self.eventPageSize)
+            guard gen == generation else { return }
+            let oldest = page.filter(\.tUtc.isDeviceTimeSet).min { $0.tUtc < $1.tUtc }
+            let connects = mayStopEarly && oldest.map { known in recentEvents.contains { $0.id == known.id } } == true
+            recentEvents = DeviceEvent.merged(recentEvents, with: page, limit: maxRecentEvents, since: from)
+            guard page.count >= Self.eventPageSize, !connects, let oldest else { break }
+            // Eine Sekunde Überlappung: Ereignisse mit gleichem Zeitstempel gehen am Seitenrand nicht verloren.
+            let next = oldest.tUtc.addingTimeInterval(1)
+            to = next < to ? next : oldest.tUtc
+        }
+        eventsHaveGap = false
+        hasAllEvents = true
+        eventsFailed = false
+    }
+
+    /// „Erneut versuchen“: sofort nachfragen statt auf den nächsten Takt zu warten. Nur lesende Abfragen.
+    func reloadEvents() async {
+        if connection == .disconnected { await refreshState() }
+        guard connection != .disconnected else { return }
+        await catchUp()
     }
 
     /// Holt den Zustand per REST (Rückfall, wenn der Live-Kanal fehlt). Entscheidet auch, ob „gestört“ oder „getrennt“ gilt.
@@ -260,6 +322,10 @@ final class AppState {
 
     /// Übernimmt einen lesbaren Zustand (REST oder Live) und startet die Frist, nach der er als veraltet gilt.
     private func accept(_ fresh: DeviceState) {
+        if let begin = waitingSince {
+            waitingSince = nil
+            AppLog.note(.start, "erste Werte", since: begin)
+        }
         state = fresh
         lastDataAt = Date()
         lastError = nil
@@ -291,6 +357,9 @@ final class AppState {
     @discardableResult
     private func report(_ error: Error, from gen: Int) -> Bool {
         guard gen == generation, !(error is CancellationError) else { return false }
+        // Dieselbe Störung meldet sich alle 5 s wieder: nur die erste kommt ins Protokoll.
+        let isNew = lastError.map { AppLog.word(for: $0).description != AppLog.word(for: error).description } ?? true
+        if isNew { AppLog.problem(.connection, "Abfrage gescheitert", error) }
         lastError = error as? DeviceError ?? .transport(error.localizedDescription)
         return true
     }
@@ -336,7 +405,8 @@ final class AppState {
             unreadableInARow += 1
             if unreadableInARow >= Self.maxUnreadable, connection == .live { loseLive(because: error) }
         case .event(let event):
-            recentEvents = DeviceEvent.merged(recentEvents, with: [event], limit: maxRecentEvents)
+            recentEvents = DeviceEvent.merged(recentEvents, with: [event], limit: maxRecentEvents,
+                                                since: Date().addingTimeInterval(-Self.eventSpan))
             if event.type == "settings_changed" {
                 // Eigene Änderungen kommen als Ereignis mit bereits bekannter Revision zurück: dann nichts laden.
                 if event.data["settings_rev"]?.int != settings?.settingsRev {

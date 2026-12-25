@@ -41,14 +41,135 @@ func run() async {
     check(Set(ScheduleTemplate.withBreaks + ScheduleTemplate.withoutBreaks) == Set(ScheduleTemplate.allCases), "alle Vorlagen stehen im Auswahl-Blatt")
     for mode in [CirculationMode.auto, .on, .off, .failsafe, .unknown] {
         let a = CareRules.waterActions(for: mode)
-        check(!a.more.contains(a.primary), "Wasser \(mode): Hauptknopf nicht doppelt im Menü")
-        check(Set([a.primary] + a.more).count == 3 - (mode == .auto || mode == .on || mode == .off ? 1 : 0), "Wasser \(mode): alle nötigen Aktionen erreichbar")
+        check(a.primary.map { !a.more.contains($0) } ?? true, "Wasser \(mode): Hauptknopf nicht doppelt im Menü")
+        check(Set([a.primary].compactMap(\.self) + a.more).count == (mode == .unknown ? 3 : 2), "Wasser \(mode): alle nötigen Aktionen erreichbar")
     }
     check(CareRules.waterActions(for: .auto) == WaterActions(primary: .off, more: [.on]), "E3 Zeitplanbetrieb: Hauptknopf „Pause“, Dauerbetrieb im Menü")
     check(CareRules.waterActions(for: .on) == WaterActions(primary: .off, more: [.auto]), "E3 Dauerbetrieb: Hauptknopf „Pause“, Zeitplan im Menü")
     check(CareRules.waterActions(for: .off) == WaterActions(primary: .auto, more: [.on]), "E3 pausiert: Hauptknopf „Weiter“ (zurück zum Zeitplan)")
     check(CareRules.waterActions(for: .auto, running: false) == WaterActions(primary: .on, more: []), "E4 Zeitplanpause: Hauptknopf „Jetzt einschalten“, kein Menü")
-    check(CareRules.waterActions(for: .failsafe).primary == .auto, "Sicherheitsmodus: Hauptknopf bleibt Zeitplan")
+    check(CareRules.waterActions(for: .failsafe) == WaterActions(primary: nil, more: [.on, .off]), "Notprogramm: kein Knopf „Zurück zum Zeitplan“, der nichts bewirkt")
+
+    // C49: Tagesband (Plan nach Uhrzeit, keine Messung)
+    let utc = TimeZone(identifier: "UTC")!
+    let wed = Date(timeIntervalSince1970: 1_798_027_200)   // Mittwoch, 2026-12-23, 12 Uhr UTC
+    func row(_ a: String, _ b: String, _ days: [Weekday] = Weekday.week, on: Int? = nil, off: Int = 0) -> CirculationSchedule {
+        var r = ScheduleTemplate.always.schedules()[0]
+        r.startLocal = a; r.endLocal = b; r.days = days; r.cycle = on.map { CirculationCycle(onS: $0, offS: off) }
+        return r
+    }
+    func runs(_ rows: [CirculationSchedule]) -> [ClosedRange<Double>] { CirculationPlan.dayRuns(rows, on: wed, timeZone: utc) }
+    check(CirculationPlan.dayFraction(wed, timeZone: utc) == 0.5, "Tagesband: Mittag liegt in der Mitte")
+    check(runs([row("06:00", "18:00")]) == [0.25...0.75], "Tagesband: ein Fenster")
+    check(runs([row("18:00", "06:00")]) == [0...0.25, 0.75...1], "Tagesband: über Mitternacht zwei Stücke")
+    check(runs([row("18:00", "06:00", [.tue])]) == [0...0.25], "Tagesband: Rest vom Vortag")
+    check(runs([row("06:00", "18:00", [.thu])]).isEmpty && runs([]).isEmpty, "Tagesband: heute kein Lauf")
+    check(runs([row("06:00", "08:00", on: 900, off: 2700)]).count == 2, "Tagesband: zwei Läufe im Rhythmus 15/45")
+    check(runs([row("06:00", "12:00"), row("09:00", "18:00")]) == [0.25...0.75], "Tagesband: Überlappung zusammengefasst")
+    // Gegenprobe über alle Vorlagen: Das Band sagt zu jeder Minute dasselbe wie die Planung selbst.
+    for t in ScheduleTemplate.allCases {
+        let rows = t.schedules(), band = runs(rows), midnight = wed.addingTimeInterval(-43_200)
+        let same = stride(from: 30.0, to: 86_400, by: 60).allSatisfy { s in
+            band.contains { $0.contains(s / 86_400) } == CirculationPlan.wantsPump(rows, at: midnight.addingTimeInterval(s), timeZone: utc)
+        }
+        check(same, "Tagesband \(t.title): stimmt mit wantsPump überein")
+    }
+    // C49: „Läuft von selbst“ nur, wenn es stimmt
+    func c(_ on: Bool, _ m: CirculationMode, _ r: CirculationReason) -> Circulation { Circulation(on: on, mode: m, reason: r, sinceUtc: wed) }
+    check(CareRules.runsItself(circulation: c(true, .auto, .schedule), overall: .good, data: .current)
+          && CareRules.runsItself(circulation: c(false, .auto, .schedule), overall: .settling, data: .current), "Läuft von selbst")
+    check(![HomeLevel.notice, .action, .unknown].contains { CareRules.runsItself(circulation: c(true, .auto, .schedule), overall: $0, data: .current) },
+          "nicht „von selbst“, wenn etwas zu tun ist")
+    check(!CareRules.runsItself(circulation: c(false, .off, .manual), overall: .good, data: .current)
+          && !CareRules.runsItself(circulation: c(true, .failsafe, .failsafe), overall: .good, data: .current)
+          && !CareRules.runsItself(circulation: c(false, .auto, .dryRunProtection), overall: .good, data: .current), "nicht „von selbst“: Pause, Notprogramm, leerer Tank")
+    // C60: ein Satz je Karte; nie leer, ohne frische Daten nie gut, Sperren mit vollem Grund
+    let plan = ScheduleTemplate.normal.schedules()
+    func water(_ c: Circulation, _ rows: [CirculationSchedule] = plan, unclear: Bool = false, calm: Bool = false, data: DataStatus = .current) -> CareLine {
+        CareRules.waterLine(circulation: c, schedules: rows, levelUnclear: unclear, calm: calm, data: data, receivedAt: wed, now: wed, timeZone: utc)
+    }
+    let states = [c(true, .auto, .schedule), c(false, .auto, .schedule), c(false, .off, .manual), c(true, .on, .manual), c(true, .failsafe, .failsafe),
+                  c(false, .failsafe, .failsafe), c(false, .auto, .dryRunProtection), c(false, .off, .dryRunProtection), c(true, .auto, .dosing), c(false, .unknown, .manual)]
+    for circulation in states {
+        let fresh = water(circulation)
+        check(fresh.rest.hasPrefix(" · ") && fresh.rest.count > 3 && !fresh.word.isEmpty, "Wasser nie leer: \(circulation.mode) \(circulation.reason)")
+        for data in DataStatus.allCases where data != .current {
+            let old = water(circulation, data: data)
+            check(old.level != .good && old.word == "Zuletzt: \(fresh.word)", "Wasser \(data): nie gut, als alter Stand erkennbar")
+            check(![.action, .notice].contains(fresh.level) || (old.level == fresh.level && old.rest == fresh.rest), "Wasser \(data): Warnung behält Stufe und Grund")
+            check([.action, .notice].contains(fresh.level) || old.rest == " · Stand von gerade eben", "Wasser \(data): Alter des Stands")
+            check(CareRules.planLine(circulation: circulation, schedules: plan, data: data).level != .good, "Zeitplan \(data): nie gut")
+        }
+    }
+    let always = ScheduleTemplate.always.schedules()
+    check(water(c(true, .auto, .schedule), always, calm: true) == CareLine(.good, "Läuft", "du musst nichts tun"), "Wasser im Zeitplan")
+    check(!water(c(true, .auto, .schedule), always).rest.contains("nichts tun"), "etwas anderes offen: kein „nichts tun“")
+    check(water(c(false, .auto, .schedule), []) == CareLine(.notice, "Steht", "kein Zeitplan aktiv"), "ohne Zeitplan: gelb statt gut")
+    check(!water(c(true, .auto, .dosing), []).rest.contains("Zeitplan"), "Düngen ohne Zeitplan: kein Zeitplan versprochen")
+    check(water(c(true, .unknown, .manual)).level == .unknown, "unbekannter Modus: kein Urteil")
+    check(water(Circulation(on: false, mode: .off, reason: .manual, sinceUtc: wed, remainingS: 3600)) == CareLine(.notice, "Pausiert", "noch etwa 1 Stunde"), "Wasser pausiert: Restzeit")
+    let dryLine = water(c(false, .auto, .dryRunProtection)), unclearLine = water(c(false, .auto, .dryRunProtection), unclear: true)
+    check(dryLine.word == "Wasser nachfüllen" && dryLine.rest.contains("trocken läuft") && dryLine.level == .action, "Tank leer: Handlung und Grund")
+    check(unclearLine.word == "Wasserstand unklar" && unclearLine.rest.contains("Pumpe ist aus") && !unclearLine.rest.contains("nachfüllen"), "unklar ist nicht leer")
+    for on in [true, false] {
+        let f = water(c(on, .failsafe, .failsafe))
+        check(f.level == .action && f.rest.contains(CareRules.failsafeDetail) && f.rest.contains(on ? "läuft gerade" : "macht gerade Pause"), "Notprogramm on=\(on)")
+    }
+    // Zeitplan: ruht er, sagt die Karte das
+    func planned(_ c: Circulation, _ rows: [CirculationSchedule]? = plan) -> CareLine { CareRules.planLine(circulation: c, schedules: rows, data: .current) }
+    check(planned(c(true, .auto, .schedule)) == CareLine(.good, "Normal", "alle 90 Minuten für 15 Minuten"), "Zeitplan Normal")
+    check(planned(c(true, .auto, .dosing)).word == "Normal", "Düngen hebt den Zeitplan nicht auf")
+    for rest in [c(false, .off, .manual), c(true, .on, .manual), c(true, .failsafe, .failsafe), c(false, .auto, .dryRunProtection)] {
+        check(planned(rest) == CareLine(.unknown, "Ruht gerade", "danach wieder „Normal“"), "Zeitplan ruht: \(rest.mode) \(rest.reason)")
+    }
+    check(planned(c(false, .auto, .schedule), []).level == .notice && planned(c(false, .auto, .schedule), nil).level == .unknown, "kein Zeitplan ist gelb, nicht geladen ist grau")
+    check(planned(c(true, .auto, .schedule), [row("06:30", "18:00")]) == CareLine(.good, "Eigener", "von 6:30 bis 18 Uhr"), "eigener Zeitplan")
+    for t in ScheduleTemplate.allCases { check(planned(c(true, .auto, .schedule), t.schedules()).word == t.title, "Zeitplan \(t.title)") }
+    // Tagesband: Beschriftung aus dem Plan, nicht aus dem letzten Lauf
+    check(CareRules.bandMarks(plan) == [BandMark(at: 0.25, hour: "6"), BandMark(at: 0.875, hour: "21")], "Band Normal: 6 bis 21 Uhr")
+    let wholeDay = [BandMark(at: 0, hour: "0"), BandMark(at: 1, hour: "24")]
+    check([always, [], [row("22:00", "06:00")], [row("06:00", "08:00"), row("10:00", "12:00")]].allSatisfy { CareRules.bandMarks($0) == wholeDay }, "Band: sonst der ganze Tag")
+    // Düngen
+    func dosing(_ state: AutoDosingPhase, _ reason: AutoDosingBlockReason? = nil, _ change: (inout DeviceSettings) -> Void = { _ in }, data: DataStatus = .current, calm: Bool = true) -> CareLine {
+        var s = base
+        s.autoDosing = AutoDosingSettings(enabled: true, targetEcMsCm: 1.2, bandMsCm: 0.2, doseMl: 1, mixWaitS: 600, maxDosesPerHour: 2, maxMlPerDay: 10)
+        change(&s)
+        return AutoDosingRules.line(AutoDosingState(state: state, reason: reason, nextCheckUtc: nil, lastDoseUtc: nil, dosedTodayMl: 2), settings: s, calm: calm, data: data, now: wed, timeZone: utc)
+    }
+    check(dosing(.idle) == CareLine(.good, "Nährstoffe passen", "du musst nichts tun") && !dosing(.idle, calm: false).rest.contains("nichts tun"), "Düngen gut")
+    check(dosing(.idle, nil, { $0.autoDosing?.enabled = false; $0.schedules.dosing = [] }) == CareLine(.unknown, "Aus", "du düngst selbst"), "Düngen aus: grau")
+    // C63: Ein Dosierplan düngt auch ohne die Automatik. `wed` ist ein Mittwoch.
+    func doseRow(_ time: String, _ days: [Weekday] = Weekday.week, on: Bool = true) -> DosingSchedule {
+        DosingSchedule(id: "d-\(time)", enabled: on, days: days, timeLocal: time, volumeMl: 2)
+    }
+    let midnight = CirculationPlan.calendar(utc).startOfDay(for: wed)
+    func next(_ rows: [DosingSchedule], from seconds: Double) -> Double? {
+        CirculationPlan.nextDose(rows, after: midnight.addingTimeInterval(seconds), timeZone: utc)?.timeIntervalSince(midnight)
+    }
+    check(next([doseRow("08:00")], from: 7 * 3600) == 8 * 3600 && next([doseRow("08:00")], from: 8 * 3600) == 32 * 3600, "nächste Gabe: heute, danach morgen")
+    check(next([doseRow("08:00"), doseRow("07:30")], from: 0) == 7.5 * 3600, "nächste Gabe: die früheste zählt")
+    check(next([doseRow("08:00", [.mon])], from: 0) == (5 * 24 + 8) * 3600 && next([doseRow("08:00", [.wed])], from: 9 * 3600) == (7 * 24 + 8) * 3600, "nächste Gabe: nur an gewählten Tagen, auch in einer Woche")
+    check(next([doseRow("08:00", on: false)], from: 0) == nil && next([], from: 0) == nil, "kein aktiver Eintrag: keine Gabe")
+    let byPlan = dosing(.off, nil, { $0.autoDosing?.enabled = false; $0.schedules.dosing = [doseRow("08:00")] })
+    check(byPlan.level == .good && byPlan.word == "Nach Zeitplan" && byPlan.rest.contains("wieder ") && (byPlan.word + byPlan.rest).count <= 46 && !byPlan.rest.contains("selbst"), "Dosierplan: \(byPlan)")
+    check(dosing(.off, nil, { $0.autoDosing = nil; $0.schedules.dosing = [doseRow("08:00")] }).word == "Nach Zeitplan", "Dosierplan auch bei älterem Gerät")
+    check(dosing(.off, nil, { $0.autoDosing?.enabled = false; $0.schedules.dosing = [doseRow("08:00")] }, data: .offline).level != .good, "Dosierplan ohne Verbindung: nie gut")
+    check(dosing(.idle, nil, { $0.schedules.dosing = [doseRow("08:00")] }).word == "Nährstoffe passen", "Automatik an: ihr Zustand geht vor")
+    check(dosing(.off, nil, { $0.autoDosing = AutoDosingSettings(enabled: true) }).level == .notice, "ohne Zielwerte: gelb")
+    check(dosing(.idle, nil, { $0.autoDosing = nil; $0.schedules.dosing = [] }).word == "Nicht verfügbar" && AutoDosingRules.line(nil, settings: nil, calm: true, data: .current, now: wed, timeZone: utc).level == .unknown, "Düngen: altes Gerät, nicht geladen")
+    check(dosing(.idle, data: .offline) == CareLine(.unknown, "Zuletzt: Nährstoffe passen"), "Düngen ohne Verbindung: nie gut")
+    for reason in AutoDosingBlockReason.allCases {
+        let l = dosing(.blocked, reason), full = AutoDosingRules.blocked(reason)
+        check(l.level == full.level && !l.word.isEmpty, "Sperre \(reason): gleiche Stufe wie überall")
+        check(reason == .pumpOff || l.rest == (full.detail.map { " · " + $0 } ?? ""), "Sperre \(reason): Handlung vollständig")
+    }
+    // Ein Tipp auf Pause oder Weiter darf nichts verschieben: alle Sätze dazwischen passen in eine Zeile (gerechnet: höchstens 46 Zeichen).
+    let tapped = CareRules.reservedWater + AutoDosingRules.reservedLines + ScheduleTemplate.allCases.flatMap { CareRules.reservedPlan($0.schedules()) }
+    check(tapped.allSatisfy { ($0.word + $0.rest).count <= 46 }, "Sätze nach einem Tipp bleiben kurz: \(tapped.map { ($0.word + $0.rest).count })")
+    for mode in [CirculationMode.auto, .on, .off, .unknown] {
+        let a = CareRules.waterActions(for: mode, running: false, blocked: true)
+        check(a.primary == nil && !a.more.contains(.on), "Trockenlaufschutz \(mode): „Was tun?“ statt gesperrtem Knopf, kein Einschalten")
+    }
     check(CareRules.primaryIsPause(.auto) && CareRules.primaryIsPause(.on) && !CareRules.primaryIsPause(.off) && !CareRules.primaryIsPause(.failsafe), "E3 Pause nur bei laufender Pumpe")
     var shifted = ScheduleTemplate.always.schedules(); shifted[0].startLocal = "07:00"
     check(ScheduleTemplate.matching(shifted) == nil, "eigene Zeit: keine Vorlage")
@@ -56,14 +177,14 @@ func run() async {
     check(ScheduleTemplate.matching(off) == nil, "abgeschaltete Zeile: keine Vorlage")
     var partial = ScheduleTemplate.always.schedules(); partial[0].days = [.mon, .tue]
     check(ScheduleTemplate.matching(partial) == nil, "nur einige Wochentage: keine Vorlage")
-    check(ScheduleTemplate.matching(ScheduleTemplate.always.schedules() + ScheduleTemplate.night.schedules()) == nil, "zwei Zeilen: keine Vorlage")
+    check(ScheduleTemplate.matching(ScheduleTemplate.always.schedules() + ScheduleTemplate.hot.schedules()) == nil, "zwei Zeilen: keine Vorlage")
     let patchData = try! APICoding.encoder().encode({ () -> SettingsPatch in
         var p = SettingsPatch(settingsRev: 7)
-        try! p.replaceCirculationSchedules(ScheduleTemplate.night.schedules())
+        try! p.replaceCirculationSchedules(ScheduleTemplate.hot.schedules())
         return p
     }())
     let patchText = String(decoding: patchData, as: UTF8.self)
-    check(patchText.contains("\"settings_rev\":7") && patchText.contains("\"start_local\":\"22:00\"") && patchText.contains("\"circulation\""),
+    check(patchText.contains("\"settings_rev\":7") && patchText.contains("\"start_local\":\"06:00\"") && patchText.contains("\"circulation\""),
           "Patch enthält Revision und Zeitplan: \(patchText)")
 
     // 3. Statustexte
@@ -72,11 +193,37 @@ func run() async {
     }
     check(CareRules.circulationStatus(circ(on: true, .auto, .schedule)).level == .good, "läuft nach Zeitplan: gut")
     check(CareRules.circulationStatus(circ(on: false, .auto, .schedule)).headline.contains("Pause"), "Zeitplanpause")
-    check(CareRules.circulationStatus(circ(on: false, .off, .manual)).headline == "Pausiert: die Pflanzen bekommen kein Wasser", "E3 Pausenpille")
+    check(CareRules.circulationStatus(circ(on: false, .off, .manual)).headline == "Das Wasser ist pausiert"
+          && CareRules.circulationStatus(circ(on: false, .off, .manual)).detail?.contains("kein Wasser") == true, "E3 Pausenpille")
     check(CareRules.circulationStatus(circ(on: false, .off, .manual)).level == .notice, "von Hand aus: Hinweis")
     check(CareRules.circulationStatus(circ(on: true, .on, .manual)).detail?.contains("Zurück zum Zeitplan") == true, "von Hand an: Hinweis auf Zeitplan")
     check(CareRules.circulationStatus(circ(on: false, .failsafe, .failsafe)).level == .action, "Sicherheitsmodus: handeln")
     check(CareRules.circulationStatus(circ(on: false, .unknown, .manual)).level == .unknown, "unbekannt bleibt unbekannt")
+    // C06: ehrliche Anzeigen
+    check(CareRules.circulationStatus(circ(on: false, .off, .dryRunProtection)).detail?.contains("startet sie wieder") == false, "Tank leer in der Pause: kein Startversprechen")
+    let paused = Circulation(on: false, mode: .off, reason: .manual, sinceUtc: Date(), remainingS: 3600)
+    let received = Date()
+    check(CareRules.pauseRemaining(paused, receivedAt: received, now: received.addingTimeInterval(600)) == 3000, "Restzeit zählt ab Empfang")
+    check(CareRules.pauseRemaining(paused, receivedAt: nil, now: received) == nil, "ohne Empfangszeit keine Restzeit")
+    check(CareRules.pauseRemaining(circ(on: false, .off, .manual), receivedAt: received, now: received) == nil, "ohne remaining_s keine Restzeit")
+    check(CareRules.pauseText(3600) == "1 Stunde", "Restzeit 1 h")
+    check(CareRules.pauseText(3901) == "1 Stunde 6 Minuten", "Restzeit wird aufgerundet")
+    check(CareRules.pauseText(14400) == "4 Stunden", "Restzeit 4 h")
+    let wanted = AutoDosingSettings(enabled: true)
+    check(AutoDosingRules.setupNotice(wanted)?.title.contains("nicht eingerichtet") == true, "Automatik ohne Werte: noch nicht eingerichtet")
+    check(!AutoDosingRules.purposeText(wanted).contains("düngt von selbst") && !AutoDosingRules.purposeText(nil).contains("düngt von selbst"), "Automatik ohne Werte verspricht nichts")
+    let complete = AutoDosingSettings(enabled: true, targetEcMsCm: 1.2, bandMsCm: 0.2, doseMl: 1, mixWaitS: 600, maxDosesPerHour: 2, maxMlPerDay: 10)
+    check(AutoDosingRules.setupNotice(complete) == nil && AutoDosingRules.purposeText(complete).contains("düngt von selbst"), "Automatik mit Werten: eingerichtet")
+    check(CareRules.circulationStatus(circ(on: false, .auto, .dryRunProtection), levelUnclear: true).headline.contains("unklar"), "Füllstand unklar: nicht „nachfüllen“")
+    check(CareRules.switchOnBlocked(circ(on: false, .auto, .dryRunProtection)) && !CareRules.switchOnBlocked(circ(on: false, .auto, .schedule)), "Einschalten beim Trockenlaufschutz gesperrt")
+    for on in [true, false] {
+        let f = CareRules.circulationStatus(circ(on: on, .failsafe, .failsafe))
+        check(!(f.headline + (f.detail ?? "")).contains("angehalten") && f.headline.contains(on ? "läuft" : "Pause"), "Sicherheitsmodus on=\(on): \(f.headline)")
+    }
+    let dry = CareRules.circulationStatus(circ(on: false, .auto, .dryRunProtection))
+    check(dry.headline == "Wasser nachfüllen" && dry.level == .action, "Tank leer im Zeitplan: \(dry.headline)")
+    let failsafeMessage = MessageRules.presentation(for: DeviceEvent(tUtc: Date(), type: "failsafe_entered", data: [:]))
+    check(!(failsafeMessage.title + (failsafeMessage.detail ?? "")).contains("angehalten"), "Meldung Sicherheitsmodus: \(failsafeMessage.detail ?? "-")")
     // 4. Fehlertexte in Alltagssprache
     check(CareRules.message(for: DeviceError.api(409, "dosing_busy")).contains("Es wird schon Dünger gegeben"), "dosing_busy")
     check(CareRules.message(for: DeviceError.api(409, "circulation_off")).contains("Schalte zuerst die Pumpe ein"), "circulation_off")
@@ -137,23 +284,11 @@ func run() async {
           "älterer Tag mit Datum")
 
     // 5b. Einfacher Verlauf
-    let ec = Threshold(min: 0.8, max: 1.6), onlyMax = Threshold(min: nil, max: 25), none = Threshold(min: nil, max: nil)
-    check(SimpleHistoryRules.metrics == [.ecMsCm, .waterTempC] && SimpleHistoryRules.ranges == [.week, .month], "zwei Kurven, 7/30 Tage")
-    check(SimpleHistoryRules.rangeTitle(.week) == "7 Tage" && SimpleHistoryRules.rangeTitle(.month) == "30 Tage", "Zeitraumtitel")
+    let none = Threshold(min: nil, max: nil)
+    check(SimpleHistoryRules.metrics == [.ecMsCm, .waterTempC] && SimpleHistoryRules.ranges == [.day, .week, .month], "zwei Diagramme, 1/7/30 Tage")
+    check(SimpleHistoryRules.rangeTitle(.day) == "1 Tag" && SimpleHistoryRules.rangeTitle(.week) == "7 Tage" && SimpleHistoryRules.rangeTitle(.month) == "30 Tage", "Zeitraumtitel")
     check(SimpleHistoryRules.title(for: .ecMsCm) == "Nährstoffe" && SimpleHistoryRules.title(for: .waterTempC) == "Wassertemperatur", "Kurventitel ohne Fachbegriffe")
-    check(SimpleHistoryRules.verdict(value: 1.2, threshold: ec) == .inRange, "Wert im Band")
-    check(SimpleHistoryRules.verdict(value: 0.5, threshold: ec) == .below && SimpleHistoryRules.verdict(value: 2, threshold: ec) == .above, "Wert unter/über Band")
-    check(SimpleHistoryRules.verdict(value: 0.8, threshold: ec) == .inRange && SimpleHistoryRules.verdict(value: 1.6, threshold: ec) == .inRange, "Grenzen gehören zum Band")
-    check(SimpleHistoryRules.verdict(value: 30, threshold: onlyMax) == .above && SimpleHistoryRules.verdict(value: -5, threshold: onlyMax) == .inRange, "offenes Band")
-    check(SimpleHistoryRules.verdict(value: 1, threshold: none) == .noRange && SimpleHistoryRules.verdict(value: 1, threshold: nil) == .noRange, "ohne Grenzwerte kein Urteil")
     check(SimpleHistoryRules.comfortRange(none) == nil && SimpleHistoryRules.comfortRange(nil) == nil, "ohne Grenzwerte kein Band")
-    for metric in SimpleHistoryRules.metrics {
-        for v in [SimpleHistoryRules.Verdict.inRange, .below, .above, .noRange] {
-            let text = SimpleHistoryRules.sentence(for: metric, verdict: v)
-            check(!text.isEmpty && !forbidden.contains { text.contains($0) }, "Satz \(metric) \(v): \(text)")
-        }
-    }
-    check(SimpleHistoryRules.sentence(for: .ecMsCm, verdict: .below) == "Zuletzt zu wenig Dünger im Wasser.", "Nährstoffe zu niedrig: Klartext")
     let dom = SimpleHistoryRules.yDomain(dataMin: 1.0, dataMax: 1.2, comfort: (0.8, 1.6))
     check(dom != nil && dom!.lowerBound < 0.8 && dom!.upperBound > 1.6, "y-Bereich enthält Band: \(String(describing: dom))")
     let dom2 = SimpleHistoryRules.yDomain(dataMin: 10, dataMax: 30, comfort: nil)
@@ -245,8 +380,8 @@ func run() async {
     func circ2(on: Bool, mode: CirculationMode = .auto, reason: CirculationReason = .schedule) -> Circulation {
         Circulation(on: on, mode: mode, reason: reason, sinceUtc: Date())
     }
-    check(CareRules.scheduleHint(circulation: circ2(on: false), schedules: [normal], now: at(0, 6, 20), timeZone: berlin) == "Nächster Lauf in 70 Minuten.", "Hinweis in der Pause")
-    check(CareRules.scheduleHint(circulation: circ2(on: true), schedules: [normal], now: at(0, 6, 10), timeZone: berlin) == "Noch etwa 5 Minuten.", "Hinweis beim Lauf: \(CareRules.scheduleHint(circulation: circ2(on: true), schedules: [normal], now: at(0, 6, 10), timeZone: berlin) ?? "-")")
+    check(CareRules.scheduleHint(circulation: circ2(on: false), schedules: [normal], now: at(0, 6, 20), timeZone: berlin) == "weiter in 70 Minuten", "Hinweis in der Pause")
+    check(CareRules.scheduleHint(circulation: circ2(on: true), schedules: [normal], now: at(0, 6, 10), timeZone: berlin) == "noch etwa 5 Minuten", "Hinweis beim Lauf: \(CareRules.scheduleHint(circulation: circ2(on: true), schedules: [normal], now: at(0, 6, 10), timeZone: berlin) ?? "-")")
     check(CareRules.scheduleHint(circulation: circ2(on: true), schedules: [plain], now: at(0, 12, 0), timeZone: berlin) == nil, "Dauerlauf: kein Zusatz")
     check(CareRules.scheduleHint(circulation: circ2(on: false, mode: .off, reason: .manual), schedules: [normal], now: at(0, 6, 20), timeZone: berlin) == nil, "von Hand aus: kein Zusatz")
     check(CareRules.scheduleHint(circulation: circ2(on: false), schedules: [], now: at(0, 6, 20), timeZone: berlin) == nil, "ohne Zeitplan: kein Zusatz")
@@ -281,14 +416,14 @@ func run() async {
 
     await model.setAutoDosing(enabled: true)
     check(model.feedback?.kind == .failure && model.feedback?.text.contains("noch nicht geladen") == true, "Schalter ohne Einstellungen: freundliche Meldung")
-    await model.applyTemplate(.night)
+    await model.applyTemplate(.hot)
     check(model.feedback?.kind == .failure && model.feedback?.text.contains("noch nicht geladen") == true, "Vorlage ohne Einstellungen")
 
     await app.loadInitialData()
     let revBefore = app.settings?.settingsRev ?? -1
-    await model.applyTemplate(.night)
-    check(model.feedback == nil, "E4 Vorlage Nacht gespeichert: keine Erfolgskarte (\(model.feedback?.text ?? "-"))")
-    check(ScheduleTemplate.matching(app.settings?.schedules.circulation ?? []) == .night, "Zeitplan am Gerät = Nacht")
+    await model.applyTemplate(.hot)
+    check(model.feedback == nil, "E4 Vorlage gespeichert: keine Erfolgskarte (\(model.feedback?.text ?? "-"))")
+    check(ScheduleTemplate.matching(app.settings?.schedules.circulation ?? []) == .hot, "Zeitplan am Gerät = Heiße Tage")
     check((app.settings?.settingsRev ?? 0) == revBefore + 1, "Revision erhöht")
     check(app.settings?.schedules.dosing == base.schedules.dosing, "Dosierzeitpläne unberührt")
 

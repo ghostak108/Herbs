@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Linien-Blätter, die aus der unteren linken Ecke fächern (Ornament der Vorlage). Rechts mit `mirrored`.
-private struct LeafOrnamentShape: Shape {
+private nonisolated struct LeafOrnamentShape: Shape {
     func path(in rect: CGRect) -> Path {
         var p = Path()
         herbsLeafPath(&p, rect: rect, base: CGPoint(x: 0.02, y: 0.98), tip: CGPoint(x: 0.5, y: 0.05), width: 0.22)

@@ -26,12 +26,11 @@ nonisolated enum SetupRules {
 
     /// Kräuterart: feste Vorgabe, weil `API.md` kein Feld dafür kennt (Entscheidung 22 offen).
     static let herbsKind = "Küchenkräuter"
-    static let herbsText = "Herbs ist für Küchenkräuter gemacht. Grenzen und Zeitpläne bleiben auf den Werten, die dein Herbs mitbringt. Anpassen kannst du sie später in den Einstellungen. Luft und Licht zeigt dir Herbs, sobald die passenden Sensoren eingebaut sind."
+    static let herbsText = "Grenzen und Zeitpläne bleiben auf den Werten, die dein Herbs mitbringt. Die Grenzen kannst du später in den Einstellungen anpassen, den Zeitplan unter „Pflege“. Luft und Licht zeigt dir Herbs, sobald die passenden Sensoren eingebaut sind."
 
-    static let askText = "Gleich fragt iOS, ob Herbs dein Gerät im Netzwerk suchen darf. Tippe dann auf „Erlauben“."
-    /// Die Adresse von Hand (Ausweg, App Review 5.1.1(iv)) bietet die Karte darunter an.
-    static let deniedText = "Herbs darf das lokale Netzwerk nicht benutzen und kann dein Gerät deshalb nicht suchen. Erlaube es in den iOS-Einstellungen unter „Lokales Netzwerk“."
-
+    static let askText = "Gleich wirst du gefragt, ob Herbs dein Gerät im Netzwerk suchen darf. Tippe dann auf „Erlauben“."
+    /// Die PIN steht auf einem Aufkleber am Gerät (Entscheidung 69).
+    static let pinText = "Die PIN steht auf dem Aufkleber an deinem Herbs. Sie wird nur zum Koppeln gesendet und nicht gespeichert."
     /// Prüfliste, wenn nichts gefunden wurde.
     static let notFoundHints: [(symbol: String, text: String)] = [
         ("powerplug", "Ist Herbs an den Strom angeschlossen?"),

@@ -26,7 +26,8 @@ echo "→ Quelle: $SRC"
 echo "→ Ziel:   $DST"
 
 # --- Positivliste: Verzeichnisse ------------------------------------------------
-"${RSYNC[@]}" "$SRC/Frontend/"      "$DST/Frontend/"
+# Skizzen, Prüflisten, Bilder und Hilfsskripte der einzelnen Arbeitspunkte (c47-…, c62-…) bleiben privat.
+"${RSYNC[@]}" --exclude='/Design/c[0-9]*' "$SRC/Frontend/" "$DST/Frontend/"
 "${RSYNC[@]}" "$SRC/FeatureScript/" "$DST/FeatureScript/"
 
 # --- Positivliste: Einzeldateien ------------------------------------------------

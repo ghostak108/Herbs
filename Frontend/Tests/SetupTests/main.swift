@@ -40,10 +40,12 @@ check(SetupRules.simulatedSearch < SetupRules.searchTimeout, "Simulation schnell
 check(SetupRules.herbsKind == "Küchenkräuter", "feste Kräuterart")
 check(SetupRules.notFoundHints.count == 3, "drei Hinweise")
 check(SetupRules.notFoundHints.contains { $0.text.contains("2,4-GHz") }, "Hinweis 2,4 GHz")
-check(SetupRules.askText.contains("iOS") && SetupRules.askText.contains("Erlauben"), "Erklärung vor dem iOS-Dialog")
-check(SetupRules.deniedText.contains("Lokales Netzwerk"), "Weg zu den iOS-Einstellungen")
+check(SetupRules.askText.contains("Erlauben") && !SetupRules.askText.contains("iOS"), "Erklärung vor der Systemabfrage, gilt auch am Mac")
+check(SetupRules.pinText.contains("Aufkleber") && SetupRules.pinText.contains("nicht gespeichert"), "sagt, wo die PIN steht")
+check(LocalNetworkRules.deniedText.contains("Lokales Netzwerk"), "Weg zu den iOS-Einstellungen")
+check(LocalNetworkRules.deniedText.contains("auch nicht über eine feste Adresse"), "Feste Adresse ist kein Ausweg")
 let digits = CharacterSet.decimalDigits
-for text in [SetupRules.herbsText, SetupRules.askText, SetupRules.deniedText] + SetupRules.notFoundHints.map(\.text) {
+for text in [SetupRules.herbsText, SetupRules.askText, SetupRules.pinText, LocalNetworkRules.deniedText] + SetupRules.notFoundHints.map(\.text) {
     // Keine Zahlen außer der Funkangabe „2,4-GHz“ (nichts Messbares erfinden).
     let stripped = text.replacingOccurrences(of: "2,4-GHz", with: "")
     check(stripped.rangeOfCharacter(from: digits) == nil, "keine erfundene Zahl in: \(text.prefix(30))")
@@ -51,7 +53,7 @@ for text in [SetupRules.herbsText, SetupRules.askText, SetupRules.deniedText] + 
 // M2: Klima und Licht gibt es jetzt, aber nur mit Sensor: der Text sagt das und verspricht nichts Weiteres (keine Regelung, keine Lampe).
 check(SetupRules.herbsText.contains("Luft") && SetupRules.herbsText.contains("Licht") && SetupRules.herbsText.contains("Sensoren"), "Text nennt Luft und Licht nur mit Sensoren")
 for w in ["automatisch", "regelt", "lampe", "push", "benachrichtig"] { check(!SetupRules.herbsText.lowercased().contains(w), "Text verspricht nichts Fehlendes: \(w)") }
-let all = (SetupRules.herbsText + SetupRules.askText + SetupRules.deniedText + SetupRules.notFoundHints.map(\.text).joined()).lowercased()
+let all = (SetupRules.herbsText + SetupRules.askText + LocalNetworkRules.deniedText + SetupRules.notFoundHints.map(\.text).joined()).lowercased()
 for w in ["bluetooth", "hotspot", "ble ", "provisioning"] { check(!all.contains(w), "kein erfundenes Provisioning: \(w)") }
 
 print("\(checks - failures) von \(checks) Prüfungen ok")

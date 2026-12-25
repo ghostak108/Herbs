@@ -6,7 +6,8 @@ set -euo pipefail
 FRONTEND="$(cd "$(dirname "$0")/.." && pwd)"
 OUT="$(mktemp -d)/fake-device"
 
-swiftc -swift-version 5 -default-isolation MainActor -o "$OUT" \
+source "$FRONTEND/Tests/Support/swift-flags.sh"
+swiftc "${SWIFT_FLAGS[@]}" -o "$OUT" \
   "$FRONTEND/Tests/Support/FakeDevice.swift" "$FRONTEND/Tests/FakeDevice/main.swift"
 
 exec "$OUT" "$FRONTEND/Fixtures" "${1:-8080}"

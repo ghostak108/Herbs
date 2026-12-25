@@ -1,35 +1,49 @@
 import Foundation
 
-/// Unterseiten der Einstellungen (N1). Jede Seite hat eine eigene View-Datei in `Views/Settings/Pages/`.
+/// Unterseiten der Einstellungen (N1, C63). Jede Seite hat eine eigene View-Datei in `Views/Settings/Pages/`.
 nonisolated enum SettingsPage: String, CaseIterable, Identifiable, Hashable, Sendable {
-    case connection, device, fertilizer, notifications, data, dosing, schedules, display
+    case device, notifications, limits, data, dosing, schedules, help, display
 
     var id: String { rawValue }
 
     /// Titel in der Hauptliste und in der Navigationsleiste der Unterseite.
     var title: String {
         switch self {
-        case .connection: "Verbindung"
         case .device: "Dein Herbs"
-        case .fertilizer: "Dünger"
-        case .notifications: "Benachrichtigen"
+        case .notifications: "Mitteilungen"
+        case .limits: "Grenzen"
         case .data: "Daten und Grenzwerte"
         case .dosing: "Dosierung"
         case .schedules: "Zeitpläne"
-        case .display: "Ansicht"
+        case .help: "Hilfe"
+        case .display: "App und Datenschutz"
+        }
+    }
+
+    /// Ein Satz unter dem Titel: was die Seite bewirkt. `nil`, wenn die Seite sich selbst erklärt.
+    var intro: String? {
+        switch self {
+        case .device: "Name, Verbindung und Dünger."
+        case .notifications: "Warnungen kommen nur, solange Herbs geöffnet ist."
+        case .limits: "Außerhalb davon meldet sich dein Herbs."
+        case .data: "Außerhalb dieser Grenzen löst das Gerät eine Warnung aus."
+        case .dosing: "So viel Dünger darf das Gerät höchstens geben."
+        case .display: "Gilt nur für diese App."
+        case .help: "Such ein Wort oder wähle einen Bereich."
+        case .schedules: nil
         }
     }
 
     var symbol: String {
         switch self {
-        case .connection: "wifi"
         case .device: "leaf"
-        case .fertilizer: "drop"
         case .notifications: "bell"
+        case .limits: "slider.horizontal.3"
         case .data: "chart.line.uptrend.xyaxis"
         case .dosing: "eyedropper"
         case .schedules: "calendar.badge.clock"
-        case .display: "eye"
+        case .help: "questionmark.circle"
+        case .display: "iphone"
         }
     }
 }
@@ -37,17 +51,19 @@ nonisolated enum SettingsPage: String, CaseIterable, Identifiable, Hashable, Sen
 /// Reiner Menüaufbau der Einstellungen: welche Zeilen es gibt, in welcher Reihenfolge und was rechts steht.
 /// Ohne UI, damit Standard und Entwicklermodus klar getrennt und testbar bleiben.
 nonisolated enum SettingsMenu {
-    /// Zeilen der Hauptliste. Ohne Geräteeinstellungen (`hasSettings == false`: erste Kopplung, Gerät nicht erreichbar)
-    /// bleiben nur Verbindung und Ansicht, wie bisher. „Dünger“ erscheint nur bei Geräten mit bekannter Quelle (v1.3).
-    /// Technik (Daten und Grenzwerte, Dosierung, Zeitpläne) gibt es nur im Entwicklermodus.
-    static func items(mode: AppMode, hasSettings: Bool, hasFertilizer: Bool) -> [SettingsPage] {
-        guard hasSettings else { return [.connection, .display] }
-        var pages: [SettingsPage] = [.connection, .device]
-        if hasFertilizer { pages.append(.fertilizer) }
-        pages.append(.notifications)
-        if mode == .developer { pages += [.data, .dosing, .schedules] }
-        pages.append(.display)
-        return pages
+    /// Zeilen unter der Gerätekarte; „Dein Herbs“ öffnet die Karte selbst. Ohne Geräteeinstellungen (`hasSettings == false`: erste
+    /// Kopplung, Gerät nicht erreichbar) bleiben Hilfe und App. „Grenzen“ gibt es nur im Standardmodus (Entscheidung 70), der
+    /// Entwicklermodus hat dafür Zahlenfelder unter „Daten und Grenzwerte“.
+    static func items(mode: AppMode, hasSettings: Bool) -> [SettingsPage] {
+        guard hasSettings else { return [.help, .display] }
+        return [.notifications] + (mode == .developer ? [.data, .dosing, .schedules] : [.limits]) + [.help, .display]
+    }
+
+    /// Messwerte mit Regler auf der Seite „Grenzen“. Säuregrad und Licht nur, wenn schon eine Grenze gespeichert ist: Sie muss
+    /// abschaltbar bleiben, neue setzt man im Entwicklermodus. Wasser hat keinen Regler, sondern einen Schalter.
+    static func limitMetrics(sensors: MetricMap<SensorStatus>?, stored: Set<Metric>) -> [Metric] {
+        let always: [Metric] = [.waterTempC, .ecMsCm, .airTempC, .airHumidityPct]
+        return (always + [.lux, .ph].filter(stored.contains)).filter { sensors?[$0] != .notInstalled }
     }
 
     /// Messwerte der Unterliste „Daten und Grenzwerte“ in der Reihenfolge des Dashboards. Sensoren, die das Gerät
@@ -70,26 +86,18 @@ nonisolated enum SettingsMenu {
 
     /// Eingabe für die Kurzfassung rechts in der Zeile (nur Werte, keine Views).
     struct Summary: Equatable {
-        var connection = ""
-        var deviceName = ""
-        var fertilizerName: String?
         var notificationsOn = false
-        var metricCount = 0
         var calibrated = false
         var scheduleRows = 0
-        var developer = false
     }
 
     static func summary(_ page: SettingsPage, _ input: Summary) -> String {
         switch page {
-        case .connection: input.connection
-        case .device: input.deviceName
-        case .fertilizer: input.fertilizerName ?? ""
         case .notifications: input.notificationsOn ? "an" : "aus"
-        case .data: input.metricCount == 1 ? "1 Messwert" : "\(input.metricCount) Messwerte"
         case .dosing: input.calibrated ? "kalibriert" : "nicht kalibriert"
         case .schedules: input.scheduleRows == 1 ? "1 Eintrag" : "\(input.scheduleRows) Einträge"
-        case .display: input.developer ? "Entwicklermodus" : "Standard"
+        // „Daten und Grenzwerte“ braucht die ganze Breite, sonst bricht es mitten im Wort um.
+        case .device, .limits, .data, .help, .display: ""
         }
     }
 }

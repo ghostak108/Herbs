@@ -19,10 +19,12 @@ struct DataLimitsPage: View {
                             Text(metric.unit.isEmpty ? metric.title : "\(metric.title) (\(metric.unit))")
                             Spacer(minLength: 8)
                             Text(SettingsMenu.limitsSummary(model.thresholdBinding(metric).wrappedValue))
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(HydroColors.inkSecondary)
                         }
                     }
                 }
+            } header: {
+                HerbsIntro(SettingsPage.data.intro)
             }
         }
         .settingsPage(SettingsPage.data.title, model: model)

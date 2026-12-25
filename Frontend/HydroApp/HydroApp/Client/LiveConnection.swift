@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 /// Wartezeiten vor dem nächsten Verbindungsversuch: 1 s, 2 s, 4 s, 8 s, 16 s, dann höchstens 30 s
 /// (API.md Abschnitt 7), je ±20 % gestreut, damit nicht alle Geräte und Telefone im selben Takt neu verbinden
@@ -21,15 +22,13 @@ nonisolated struct ReconnectPolicy: Sendable, Equatable {
 }
 
 /// Zeitpunkt der letzten Nachricht (von mehreren Tasks gelesen und geschrieben).
-private nonisolated final class LiveStamp: @unchecked Sendable {
-    private let lock = NSLock()
-    private var last = Date()
-    private var hello = false
+private nonisolated final class LiveStamp: Sendable {
+    private let state = Mutex((last: Date(), hello: false))
 
-    func touch() { lock.lock(); last = Date(); lock.unlock() }
-    func markHello() { lock.lock(); hello = true; lock.unlock() }
-    var lastReceived: Date { lock.lock(); defer { lock.unlock() }; return last }
-    var sawHello: Bool { lock.lock(); defer { lock.unlock() }; return hello }
+    func touch() { state.withLock { $0.last = Date() } }
+    func markHello() { state.withLock { $0.hello = true } }
+    var lastReceived: Date { state.withLock { $0.last } }
+    var sawHello: Bool { state.withLock { $0.hello } }
 }
 
 nonisolated enum LiveError: Error { case silent, incompatible }
@@ -98,7 +97,11 @@ nonisolated struct LiveConnection: Sendable {
                 _ = try await group.next()
                 group.cancelAll()
             }
-        } catch {}
+        } catch LiveError.silent {
+            AppLog.note(.connection, "Live-Kanal stumm, wird neu verbunden")
+        } catch LiveError.incompatible {
+            AppLog.note(.connection, "Live-Kanal: andere API-Version")
+        } catch {}   // getrennt oder abgelehnt: Den Wechsel der Verbindung meldet `AppState`
         socket.cancel(with: .goingAway, reason: nil)
         return stamp.sawHello
     }

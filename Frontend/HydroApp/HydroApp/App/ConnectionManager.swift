@@ -16,6 +16,20 @@ enum LinkState: Equatable {
     case failed(String)
     /// iOS verweigert den Zugriff auf das lokale Netzwerk (R2): Hinweiskarte statt Fehlertext.
     case localNetworkDenied
+
+    /// Für das Protokoll, ohne Adresse und Gerätename.
+    var logWord: StaticString {
+        switch self {
+        case .notSetUp: "nicht eingerichtet"
+        case .mock: "simuliertes Gerät"
+        case .searching: "sucht"
+        case .choose: "mehrere Geräte gefunden"
+        case .needsPairing: "Gerät gefunden, PIN nötig"
+        case .connected: "Gerät gewählt"
+        case .failed: "kein Gerät gefunden"
+        case .localNetworkDenied: "lokales Netzwerk gesperrt"
+        }
+    }
 }
 
 /// Alles, was der `ConnectionManager` von außen braucht. Die Vorgaben sind die echten; Tests ersetzen einzelne
@@ -23,6 +37,8 @@ enum LinkState: Equatable {
 struct ConnectionServices {
     var probe: (DeviceEndpoint, TimeInterval) async -> FoundDevice? = { await DeviceDiscovery.probe($0, timeout: $1) }
     var discover: () async -> DiscoveryResult = { await DeviceDiscovery.discover() }
+    /// Hat iOS den Zugriff auf diese Adresse gesperrt?
+    var isDenied: (DeviceEndpoint) async -> Bool = { await DeviceDiscovery.isDenied($0) }
     /// Client zum Gerät; das Token fehlt beim Koppeln und bei Geräten ohne Kopplung.
     var makeClient: (DeviceEndpoint, String?) -> any DeviceClient = { endpoint, token in
         ESP32Client(endpoint: endpoint, tokenProvider: { token })
@@ -38,7 +54,9 @@ struct ConnectionServices {
 @MainActor
 @Observable
 final class ConnectionManager {
-    private(set) var state: LinkState = .searching
+    private(set) var state: LinkState = .searching {
+        didSet { if state != oldValue { AppLog.note(.connection, state.logWord) } }
+    }
     /// Fehlermeldung der letzten Kopplung (leer, wenn alles gut).
     private(set) var pairError: String?
     private(set) var isPairing = false
@@ -55,7 +73,7 @@ final class ConnectionManager {
     private var resumesOnContact = false
 
     /// Standardtext, wenn nichts gefunden wurde (die Einrichtung zeigt dann nur ihre Prüfliste).
-    static let notFoundText = "Kein Hydro-Gerät gefunden. Ist es eingeschaltet und im selben 2,4-GHz-WLAN? Sonst die Adresse manuell eintragen."
+    static let notFoundText = "Kein Herbs gefunden. Ist es eingeschaltet und im selben 2,4-GHz-WLAN? Sonst die Adresse manuell eintragen."
 
     private enum Key {
         static let mode = "connectionMode"
@@ -141,7 +159,7 @@ final class ConnectionManager {
         connectTask = Task { await performConnect() }
     }
 
-    /// Aus der Hinweiskarte: auf „Manuelle Adresse“ umstellen, ohne zu suchen (die Adresse fehlt noch).
+    /// Aus der Einrichtung: auf „Manuelle Adresse“ umstellen, ohne zu suchen.
     func preferManualAddress() {
         defaults.set(ConnectionMode.manual.rawValue, forKey: Key.mode)
     }
@@ -160,6 +178,9 @@ final class ConnectionManager {
     private func performConnect() async {
         guard !Task.isCancelled else { return }   // schon überholt, bevor es losging
         var found: [FoundDevice] = []
+        #if DEBUG
+        if defaults.bool(forKey: Key.debugDenied) { state = .localNetworkDenied; return }
+        #endif
 
         if mode == .manual {
             let text = defaults.string(forKey: Key.manualHost) ?? ""
@@ -168,18 +189,17 @@ final class ConnectionManager {
                 return
             }
             guard let device = await services.probe(endpoint, 3) else {
+                let denied = Task.isCancelled ? false : await services.isDenied(endpoint)
                 if !Task.isCancelled {
                     // Eine andere, falsche Adresse: Meldung stehen lassen, auch wenn das alte Gerät noch antwortet.
                     resumesOnContact = endpoint == activeDevice?.endpoint
-                    state = .failed("Unter \(endpoint.display) antwortet kein Hydro-Gerät. Prüfe Adresse und WLAN (2,4 GHz, selbes Netz).")
+                    if denied { state = .localNetworkDenied; return }
+                    state = .failed("Unter \(endpoint.display) antwortet kein Herbs. Prüfe Adresse und WLAN (2,4 GHz, selbes Netz).")
                 }
                 return
             }
             found = [device]
         } else {
-            #if DEBUG
-            if defaults.bool(forKey: Key.debugDenied) { state = .localNetworkDenied; return }
-            #endif
             // 1. zuletzt benutzte Adresse (schnell), 2. Bonjour, 3. `hydro.local` aus API.md
             if let last = defaults.string(forKey: Key.lastEndpoint).flatMap(DeviceEndpoint.parse),
                let device = await services.probe(last, 2) {
@@ -224,7 +244,7 @@ final class ConnectionManager {
 
     private func use(_ device: FoundDevice) {
         guard device.info.apiVersion == DeviceInfo.supportedApiVersion else {
-            state = .failed("Das Gerät spricht API-Version \(device.info.apiVersion), diese App kennt Version \(DeviceInfo.supportedApiVersion). App oder Firmware aktualisieren.")
+            state = .failed("App und Herbs passen nicht zusammen. Aktualisiere bitte beide.")
             return
         }
         defaults.set(device.endpoint.display, forKey: Key.lastEndpoint)
@@ -259,17 +279,20 @@ final class ConnectionManager {
         defer { isPairing = false }
         /// Wurde beim Warten ein anderes Gerät gewählt, gehört die Antwort nicht mehr auf den Bildschirm.
         func stillWanted() -> Bool { state == .needsPairing(device) }
+        let begin = ContinuousClock.now
         do {
             let client = services.makeClient(device.endpoint, nil)
             let response = try await client.pair(pin: trimmed, clientName: Self.clientName)
             let saved = tokens.save(response.token, for: device.id)
+            AppLog.note(.connection, saved ? "gekoppelt" : "gekoppelt, Schlüsselbund lehnt ab", since: begin)
             guard stillWanted() else { return }
             guard saved else {
-                pairError = "Das Token konnte nicht im Schlüsselbund gespeichert werden."
+                pairError = "Der Zugang konnte nicht gespeichert werden. Versuche es noch einmal."
                 return
             }
             activate(device)
         } catch let error as DeviceError {
+            AppLog.problem(.connection, "Kopplung gescheitert", error, since: begin)
             guard stillWanted() else { return }
             var text = error.germanMessage
             if error.code == "too_many_attempts", let wait = error.apiDetails?["retry_after_s"]?.int {
@@ -277,6 +300,7 @@ final class ConnectionManager {
             }
             pairError = text
         } catch {
+            AppLog.problem(.connection, "Kopplung gescheitert", error, since: begin)
             guard stillWanted() else { return }
             pairError = DeviceError.transport(error.localizedDescription).germanMessage
         }
@@ -287,6 +311,7 @@ final class ConnectionManager {
         guard case .connected(let device) = state else { return }
         try? await app.client.unpair()
         tokens.delete(deviceId: device.id)
+        AppLog.note(.connection, "Kopplung gelöst")
         guard activeDevice == device else { return }
         activeDevice = nil
         app.replaceClient(OfflineDeviceClient(), cache: nil)

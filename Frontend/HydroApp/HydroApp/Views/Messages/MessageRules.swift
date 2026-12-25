@@ -46,7 +46,7 @@ nonisolated enum MessageRules {
             let detail: String? = switch d["reason"]?.string {
             case "manual": "Von dir geschaltet."
             case "schedule": "Nach Zeitplan."
-            case "failsafe": "Zur Sicherheit."
+            case "failsafe": "Im Notprogramm."
             default: nil
             }
             return .init(title: on ? "Das Wasser läuft" : "Die Pumpe ist aus", detail: detail,
@@ -54,11 +54,11 @@ nonisolated enum MessageRules {
         case "settings_changed":
             return .init(title: "Einstellungen geändert", detail: nil, symbol: "gearshape.fill", level: .unknown)
         case "failsafe_entered":
-            return .init(title: "Pause zur Sicherheit",
-                         detail: "Das Gerät hat die Pumpen angehalten. Prüfe Wasser, Schläuche und Kabel.",
+            return .init(title: "Das Gerät läuft im Notprogramm",
+                         detail: CareRules.failsafeDetail,
                          symbol: "shield.lefthalf.filled.trianglebadge.exclamationmark", level: .action)
         case "failsafe_left":
-            return .init(title: "Sicherheitspause beendet", detail: nil, symbol: "shield.fill", level: .good)
+            return .init(title: "Notprogramm beendet", detail: nil, symbol: "shield.fill", level: .good)
         default:
             // Unbekannter Typ (neuere Firmware): nicht raten, nur neutral weiterreichen.
             return .init(title: "Meldung vom Gerät", detail: nil, symbol: "info.circle", level: .unknown)
@@ -76,7 +76,16 @@ nonisolated enum MessageRules {
         return day.formatted(Date.FormatStyle(date: .complete, time: .omitted).locale(Locale(identifier: "de_DE")))
     }
 
+    /// Derselbe Tag mitten im Satz: „heute“, „gestern“; Wochentage bleiben groß.
+    static func dayInSentence(_ day: Date, now: Date = Date(), calendar: Calendar = .current) -> String {
+        let title = dayTitle(day, now: now, calendar: calendar)
+        return ["Heute", "Gestern"].contains(title) ? title.lowercased() : title
+    }
+
     // MARK: Alarme
+
+    /// Überschrift einer Warnung in Alltagssprache, auch für Mitteilungen.
+    static func alarmTitle(_ code: String, critical: Bool) -> String { raised(code: code, critical: critical, value: nil, limit: nil).title }
 
     private static func raised(code: String, critical: Bool, value: Double?, limit: Double?) -> MessagePresentation {
         let level: HomeLevel = critical ? .action : .notice
@@ -123,7 +132,7 @@ nonisolated enum MessageRules {
         case "user": "Von Hand gestoppt."
         case "tank_empty": "Zu wenig Wasser im Tank. Fülle Wasser nach."
         case "sensor_error": "Der Wasserstand ist unklar. Prüfe Sensor und Kabel."
-        case "circulation_off": "Die Umwälzpumpe stand. Dünger wird nur gegeben, wenn das Wasser läuft."
+        case "circulation_off": "Die Tauchpumpe stand. Dünger wird nur gegeben, wenn das Wasser läuft."
         case "time_not_set": "Dem Gerät fehlt die Uhrzeit."
         case "wifi_lost": "Das WLAN war weg. Zur Sicherheit wurde gestoppt."
         case "rate_limit": "Es wurde schon genug gedüngt. Das ist ein Schutz."
@@ -140,7 +149,7 @@ nonisolated enum MessageRules {
         switch source {
         case "app": "Du hast es gestartet."
         case "schedule": "Nach Zeitplan."
-        case "calibration": "Beim Einmessen der Pumpe."
+        case "calibration": "Beim Einmessen der Düngerpumpe."
         default: nil
         }
     }

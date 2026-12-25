@@ -59,23 +59,28 @@ let pairs: [(String, String)] = [
     ("HydroSunText", "HydroBackground"), ("HydroSunText", "HydroCard"),
     ("HydroAlert", "HydroBackground"), ("HydroAlert", "HydroCard"),
     // Text auf gefüllten Flächen (Knöpfe)
-    ("HydroOnAccent", "HydroGreen"), ("HydroOnAccent", "HydroWater"), ("HydroOnAccent", "HydroAlert"),
-    ("HydroOnSun", "HydroSun"),
+    ("HydroOnAccent", "HydroBrand"), ("HydroOnAccent", "HydroWater"),
+    // Marke (C57) als Symbol, Auswahl und Knopf auf jedem Grund
+    ("HydroBrand", "HerbsPaper"), ("HydroBrand", "HydroBackground"), ("HydroBrand", "HydroCard"), ("HydroBrand", "HerbsSoft"),
+    // Ampel als Fläche mit Schrift: gut, Achtung, handeln (als Schrift stehen sie oben und beim Papier)
+    ("HydroOnAccent", "HydroGreen"), ("HydroOnSun", "HydroSun"), ("HydroOnAccent", "HydroAlert"),
+    // Statusfarben (C08) auch auf dem Papier-Hintergrund (Einrichtung, Einstellungen)
+    ("HydroGreen", "HerbsPaper"), ("HydroSunText", "HerbsPaper"), ("HydroAlert", "HerbsPaper"), ("HydroWater", "HerbsPaper"),
     // Herbs: Text auf Grün-Flächen, Creme-Button, Papier-Hintergrund
-    ("HerbsCream", "HerbsGreenDeep"), ("HerbsCreamInk", "HerbsCream"),
-    ("HydroInk", "HerbsPaper"), ("HydroInkSecondary", "HerbsPaper"),
+    ("HerbsCream", "HerbsGreen"), ("HerbsCream", "HerbsGreenDeep"), ("HerbsCreamInk", "HerbsCream"),
+    ("HydroInk", "HerbsPaper"), ("HydroInkSecondary", "HerbsPaper"), ("HydroInk", "HerbsSoft"), ("HydroInkSecondary", "HerbsSoft"),
     // PlantHero-Sticker (Symbol auf gefülltem Kreis): „unbekannt“ grau; Tropfen (Wasser) und Warndreieck (Sonne) sind oben abgedeckt
     ("HydroOnAccent", "HydroInkSecondary"),
 ]
-/// Nur große Schrift (ab 24 pt, WCAG 3 : 1): Wortmarke und Titel auf der Markenfläche.
-let largePairs: [(String, String)] = [("HerbsCream", "HerbsGreen")]
-let largeMin = 3.0
+/// Grafik (WCAG 1.4.11): mindestens 3 : 1. Ampel als Symbol auf der leisen Pille.
+let graphicPairs: [(String, String)] = [("HydroGreen", "HerbsSoft"), ("HydroSunText", "HerbsSoft"), ("HydroAlert", "HerbsSoft")]
+let graphicMin = 3.0
 
 var names = Set<String>()
-for (a, b) in pairs + largePairs { names.insert(a); names.insert(b) }
+for (a, b) in pairs + graphicPairs { names.insert(a); names.insert(b) }
 names.insert("HydroSun"); names.insert("AccentColor")
 // Verlauf (N2e/A5): Grenzlinien und Kurven sind Grafik (WCAG 1.4.11, mind. 3 : 1) auf der Karte.
-let graphColors = ["HydroLimit", "HydroWater", "HydroEarth", "HydroSunText", "HydroTeal", "HydroCyan", "HydroIndigo", "HydroSlate"]
+let graphColors = ["HydroLimit", "HydroWater", "HydroEarth", "HydroSunText", "HydroTeal", "HydroCyan", "HydroIndigo", "HydroSlate", "HydroClay"]
 for n in graphColors { names.insert(n) }
 names.insert("HydroCard"); names.insert("HydroBackground")
 
@@ -92,33 +97,41 @@ for (fg, bg) in pairs {
     print(String(format: "%-18@ auf %-16@ hell %5.2f  dunkel %5.2f", fg as NSString, bg as NSString, l, d))
 }
 
-for (fg, bg) in largePairs {
+for (fg, bg) in graphicPairs {
     guard let f = colors[fg], let b = colors[bg] else { continue }
     let l = contrast(f.light, b.light), d = contrast(f.dark, b.dark)
-    check(l >= largeMin, "\(fg) auf \(bg) hell \(String(format: "%.2f", l)) < 3 (große Schrift)")
-    check(d >= largeMin, "\(fg) auf \(bg) dunkel \(String(format: "%.2f", d)) < 3 (große Schrift)")
-    print(String(format: "%-18@ auf %-16@ hell %5.2f  dunkel %5.2f (nur groß)", fg as NSString, bg as NSString, l, d))
+    check(l >= graphicMin, "\(fg) auf \(bg) hell \(String(format: "%.2f", l)) < 3 (Grafik)")
+    check(d >= graphicMin, "\(fg) auf \(bg) dunkel \(String(format: "%.2f", d)) < 3 (Grafik)")
+    print(String(format: "%-18@ auf %-16@ hell %5.2f  dunkel %5.2f (Grafik)", fg as NSString, bg as NSString, l, d))
 }
+
+// Quelltext (C08): Systemfarben wie `.orange` haben auf Weiß nur etwa 2 : 1. Status immer über `HydroColors`.
+if CommandLine.arguments.count > 2 {
+    let root = CommandLine.arguments[2]
+    let systemColor = try! NSRegularExpression(pattern: #"(?<![A-Za-z0-9_\])])(Color)?\.(orange|red|green|yellow|blue|gray|brown)(?![A-Za-z0-9_(])"#)
+    var files = 0
+    for case let path as String in FileManager.default.enumerator(atPath: root)! where path.hasSuffix(".swift") {
+        guard let source = try? String(contentsOfFile: "\(root)/\(path)", encoding: .utf8) else { continue }
+        files += 1
+        for (number, line) in source.components(separatedBy: "\n").enumerated() {
+            let code = line.components(separatedBy: "//")[0]
+            let hit = systemColor.firstMatch(in: code, range: NSRange(code.startIndex..., in: code)) != nil
+            check(!hit, "\(path):\(number + 1): Systemfarbe statt HydroColors")
+        }
+    }
+    check(files > 50, "Quelltext gefunden (\(files) Dateien)")
+} else { check(false, "Aufruf ohne Quelltextpfad") }
 
 // Verlauf: jede Kurven- und Grenzfarbe auf Karte (Diagramm) und Hintergrund (Einfache Ansicht).
 for fg in graphColors {
     for bg in ["HydroCard", "HydroBackground"] {
         guard let f = colors[fg], let b = colors[bg] else { continue }
         let l = contrast(f.light, b.light), d = contrast(f.dark, b.dark)
-        check(l >= largeMin, "Verlauf \(fg) auf \(bg) hell \(String(format: "%.2f", l)) < 3 (Grafik)")
-        check(d >= largeMin, "Verlauf \(fg) auf \(bg) dunkel \(String(format: "%.2f", d)) < 3 (Grafik)")
+        check(l >= graphicMin, "Verlauf \(fg) auf \(bg) hell \(String(format: "%.2f", l)) < 3 (Grafik)")
+        check(d >= graphicMin, "Verlauf \(fg) auf \(bg) dunkel \(String(format: "%.2f", d)) < 3 (Grafik)")
         print(String(format: "Verlauf %-12@ auf %-16@ hell %5.2f  dunkel %5.2f (Grafik)", fg as NSString, bg as NSString, l, d))
     }
 }
-// Lufttemperatur-Kurve bleibt Systemfarbe `.brown` (Apple-Werte aus dem Gedächtnis, nicht gemessen): hell (162,132,94), dunkel (172,142,104).
-if let card = colors["HydroCard"] {
-    let brownL = contrast(RGB(r: 162.0 / 255, g: 132.0 / 255, b: 94.0 / 255), card.light)
-    let brownD = contrast(RGB(r: 172.0 / 255, g: 142.0 / 255, b: 104.0 / 255), card.dark)
-    check(brownL >= largeMin, "Verlauf .brown hell \(String(format: "%.2f", brownL)) < 3")
-    check(brownD >= largeMin, "Verlauf .brown dunkel \(String(format: "%.2f", brownD)) < 3")
-    print(String(format: "Verlauf .brown (System) auf HydroCard hell %5.2f  dunkel %5.2f (Grafik)", brownL, brownD))
-}
-
 // PlantHero (Startbühne, H11d): Konturfarbe der Zeichnung auf den im Code festen Blatt-/Topffarben (Grafik mind. 3 : 1)
 // und HydroInk (Schriftzug „Herbs“) auf dem oberen Ende des Zustandsverlaufs (Text 4,5 : 1). Werte wie in `PlantHero.Look`.
 func hex(_ v: UInt32) -> RGB { RGB(r: Double(v >> 16 & 255) / 255, g: Double(v >> 8 & 255) / 255, b: Double(v & 255) / 255) }
@@ -129,11 +142,11 @@ let heroFills: [(String, UInt32, UInt32)] = [
 ]
 for (name, l, d) in heroFills {
     let cl = contrast(lineLight, hex(l)), cd = contrast(lineDark, hex(d))
-    check(cl >= largeMin, "Kontur auf \(name) hell \(String(format: "%.2f", cl)) < 3")
-    check(cd >= largeMin, "Kontur auf \(name) dunkel \(String(format: "%.2f", cd)) < 3")
+    check(cl >= graphicMin, "Kontur auf \(name) hell \(String(format: "%.2f", cl)) < 3")
+    check(cd >= graphicMin, "Kontur auf \(name) dunkel \(String(format: "%.2f", cd)) < 3")
     print(String(format: "Kontur auf %-14@ hell %5.2f  dunkel %5.2f (Grafik)", name as NSString, cl, cd))
 }
-let skyTops: [(String, UInt32, UInt32)] = [("gut", 0xCFE8D5, 0x1E5C40), ("Hinweis", 0xF3E6BE, 0x3B4A26), ("handeln", 0xF3CDB8, 0x5A2E24), ("unbekannt", 0xE3E6E0, 0x2A3A33)]
+let skyTops: [(String, UInt32, UInt32)] = [("gut", 0xCFE5D0, 0x245640), ("Hinweis", 0xF0D99A, 0x4A4420), ("handeln", 0xF0BFA6, 0x5A2E24), ("unbekannt", 0xDFE3DC, 0x2A3A33)]
 if let ink = colors["HydroInk"] ?? loadColor("HydroInk", assets: assets) {
     for (name, l, d) in skyTops {
         let cl = contrast(ink.light, hex(l)), cd = contrast(ink.dark, hex(d))
@@ -145,9 +158,16 @@ if let ink = colors["HydroInk"] ?? loadColor("HydroInk", assets: assets) {
 
 // Das helle Gelb als Fläche taugt nicht als Text; es darf nirgends als Textpaar stehen.
 check(!pairs.contains { $0.0 == "HydroSun" }, "HydroSun darf nicht als Textfarbe geprüft/verwendet werden (HydroSunText nutzen)")
-// Akzentfarbe = Blattgrün.
-if let a = colors["AccentColor"], let g = colors["HydroGreen"] {
-    check(abs(a.light.r - g.light.r) < 0.001 && abs(a.dark.g - g.dark.g) < 0.001, "AccentColor weicht von HydroGreen ab")
+// Akzentfarbe = Marke; „gut“ ist eine eigene Farbe, sonst sähe der Zustand aus wie Schrift.
+func same(_ a: RGB, _ b: RGB) -> Bool { a.r == b.r && a.g == b.g && a.b == b.b }
+if let a = colors["AccentColor"], let m = colors["HydroBrand"], let g = colors["HydroGreen"] {
+    check(same(a.light, m.light) && same(a.dark, m.dark), "AccentColor weicht von HydroBrand ab")
+    check(!same(g.light, m.light) && !same(g.dark, m.dark), "HydroGreen („gut“) und HydroBrand sind dieselbe Farbe")
+}
+// Noahs Vorgabe (C57): Grün #183A2A und Sand #FFFBF2.
+if let m = colors["HydroBrand"], let p = colors["HerbsPaper"], let c = colors["HydroCard"] {
+    check(same(m.light, hex(0x183A2A)) && same(c.dark, hex(0x183A2A)), "Markengrün ist nicht #183A2A")
+    check(same(p.light, hex(0xFFFBF2)) && same(m.dark, hex(0xFFFBF2)), "Sand ist nicht #FFFBF2")
 }
 
 print("Kontrast-Test: \(checks) Prüfungen, \(failures) Fehler")

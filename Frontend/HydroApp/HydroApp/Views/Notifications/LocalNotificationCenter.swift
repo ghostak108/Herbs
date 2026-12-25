@@ -29,6 +29,14 @@ final class LocalNotificationCenter: NotificationDelivering {
     }
 
     func deliver(_ notification: AppNotification) async {
+        await add(notification, trigger: nil)
+    }
+
+    func schedule(_ notification: AppNotification, after delay: TimeInterval) async {
+        await add(notification, trigger: UNTimeIntervalNotificationTrigger(timeInterval: max(1, delay), repeats: false))
+    }
+
+    private func add(_ notification: AppNotification, trigger: UNNotificationTrigger?) async {
         let content = UNMutableNotificationContent()
         content.title = notification.title
         content.body = notification.body
@@ -38,7 +46,7 @@ final class LocalNotificationCenter: NotificationDelivering {
         content.threadIdentifier = notification.kind.rawValue
         content.userInfo = ["id": notification.id]
         // Gleiche Kennung ersetzt die vorhandene Meldung: pro Vorgang nur eine.
-        try? await center.add(UNNotificationRequest(identifier: notification.id, content: content, trigger: nil))
+        try? await center.add(UNNotificationRequest(identifier: notification.id, content: content, trigger: trigger))
     }
 
     func withdraw(_ ids: [String]) async {
@@ -47,7 +55,7 @@ final class LocalNotificationCenter: NotificationDelivering {
     }
 }
 
-/// Bei geöffneter App diskret: nur in die Liste, kein Banner (die Meldungen und das Badge zeigen es ohnehin).
+/// Auch bei geöffneter App sichtbar: Nur dann prüft Herbs überhaupt. Einen Ton hat nur Kritisches (`add`).
 final class NotificationPresenter: NSObject, UNUserNotificationCenterDelegate {
     /// Nur auf dem Hauptthread gelesen und gesetzt.
     nonisolated(unsafe) var onTap: ((String) -> Void)?
@@ -59,6 +67,6 @@ final class NotificationPresenter: NSObject, UNUserNotificationCenterDelegate {
     }
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
-        [.list]
+        [.banner, .list, .sound]
     }
 }

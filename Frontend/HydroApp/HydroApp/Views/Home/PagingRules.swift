@@ -2,7 +2,7 @@ import CoreGraphics
 
 /// Reine Zielberechnung für das Einrasten der Startseite (Bühne = y 0, Werte = y `pageHeight`), ohne SwiftUI und damit testbar
 /// (`Frontend/Tests/run-paging-tests.sh`). iOS: `StageScroller` (UIKit-Delegate `scrollViewWillEndDragging` + Sicherheitsnetz `restCorrection`),
-/// macOS: `StagePaging` in `HomeView.swift`. Beide rufen nur diese Funktionen auf; es gibt keinen zweiten Einrast-Mechanismus.
+/// macOS: `StagePaging` in derselben Datei. Beide rufen nur diese Funktionen auf; es gibt keinen zweiten Einrast-Mechanismus.
 /// Ruhe-Invariante: Nach jeder Bewegung liegt die Position nie in `(tolerance, pageHeight - tolerance)`.
 enum PagingRules {
     /// Ab diesem Anteil der Seitenhöhe (in Wischrichtung) gilt ein langsames Loslassen als „zur anderen Seite“.

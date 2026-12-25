@@ -13,6 +13,10 @@ struct EventsView: View {
             if app.recentEvents.isEmpty {
                 if app.state == nil {
                     NoConnectionView()
+                } else if app.eventsFailed {
+                    list    // zeigt nur „Nicht geladen“
+                } else if !app.hasAllEvents {
+                    HerbsEmptyState(title: "Ereignisse werden geladen", message: "Die letzten 7 Tage sind noch nicht vollständig da.")
                 } else {
                     HerbsEmptyState(title: "Keine Ereignisse", message: "In den letzten 7 Tagen ist nichts passiert.")
                 }
@@ -31,10 +35,14 @@ struct EventsView: View {
                     ForEach(group.events) { event in
                         EventRow(event: event)
                     }
-                    .listRowBackground(HydroColors.card)
+                    .listRowBackground(HydroColors.card).foregroundStyle(HydroColors.ink)
                 } header: {
                     HerbsSectionTitle(group.day.isDeviceTimeSet ? group.day.formatted(Self.dayStyle) : EventRules.noTimeTitle)
                 }
+            }
+            if app.eventsFailed {
+                EventsLoadNote(partial: !app.recentEvents.isEmpty)
+                    .listRowBackground(Color.clear).listRowInsets(EdgeInsets()).listRowSeparator(.hidden)
             }
         }
         .herbsForm()
@@ -48,11 +56,11 @@ private struct EventRow: View {
 
     private var tint: Color {
         switch item.tone {
-        case .normal: .secondary
-        case .info: .blue
-        case .warning: .orange
-        case .critical: .red
-        case .good: .green
+        case .normal: HydroColors.inkSecondary
+        case .info: HydroColors.water
+        case .warning: HydroColors.sunText
+        case .critical: HydroColors.alert
+        case .good: HydroColors.green
         }
     }
 
@@ -61,8 +69,8 @@ private struct EventRow: View {
             Image(systemName: item.symbol).foregroundStyle(tint).frame(minWidth: 24)
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.title).font(.subheadline.weight(.semibold))
-                if let detail = item.detail { Text(detail).font(.caption).foregroundStyle(.secondary) }
-                Text(EventRules.timeText(event.tUtc, seconds: true)).font(.caption).foregroundStyle(.secondary)
+                if let detail = item.detail { Text(detail).font(.caption).foregroundStyle(HydroColors.inkSecondary) }
+                Text(EventRules.timeText(event.tUtc, seconds: true)).font(.caption).foregroundStyle(HydroColors.inkSecondary)
             }
         }
         .padding(.vertical, 2)

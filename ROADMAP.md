@@ -1,6 +1,6 @@
 # Roadmap
 
-Stand: 22. Dezember 2026. Dieses Dokument wird bei jedem größeren Schritt aktualisiert.
+Stand: 25. Dezember 2026. Dieses Dokument wird bei jedem größeren Schritt aktualisiert.
 
 Legende: ✅ fertig · 🔄 läuft · ⬜ offen
 
@@ -15,7 +15,8 @@ Legende: ✅ fertig · 🔄 läuft · ⬜ offen
 | Phase 9–13 | Modus-Schalter, Startbild, einfache Steuerung, Pumpenzyklen, automatische Düngung | ✅ |
 | Phase H | Marke **Herbs**, Willkommensseiten, neues Design, Start-Bühne | ✅ |
 | Plan Q und Endspurt | Qualitätsrunde, geführte Einrichtung, Pumpe mit Pause-Knopf, Karten „Luft“ und „Licht“ mit Verlaufskurven (nur mit Sensor) | 🔄 (als Nächstes: Pumpe automatisch nach Klima, Zentrale „Anlage läuft von selbst“) |
-| Zuverlässigkeit | Gesamtprüfung mit neuem Arbeitsplan, Verbindung und Gerätewechsel abgesichert, alte oder unlesbare Werte nie als „live“, eindeutige Ereignisse, Fake-Gerät für Tests am echten iPhone | 🔄 (als Nächstes: Dosierlogik an Vertrag v1.5 angleichen) |
+| Zuverlässigkeit | Gesamtprüfung mit neuem Arbeitsplan, Verbindung und Gerätewechsel abgesichert, alte oder unlesbare Werte nie als „live“, eindeutige Ereignisse, Fake-Gerät für Tests am echten iPhone | ✅ (gegen Fake-Gerät und Mock geprüft) |
+| Redesign | Neue Farben hell und dunkel, Start, Pflege, Verlauf, Meldungen, Einstellungen und Hilfe neu, Entwicklermodus aufgeräumt, ab iOS 26 und macOS 26 | 🔄 (als Nächstes: Feinschliff und Schlussprüfung) |
 | Phase 14–17 | Weitere Funktionen, Klimaautomatik der Pumpe, Datenexport | ⬜ |
 | Phase 18 | Gesamtabnahme auf allen Geräten, Mac-Fenster | ⬜ |
 
@@ -43,6 +44,7 @@ Legende: ✅ fertig · 🔄 läuft · ⬜ offen
 Regeln und Stand: [docs/FIRMWARE-WORKFLOW.md](docs/FIRMWARE-WORKFLOW.md). Der Quelltext ist noch nicht in diesem Repo.
 
 - [x] Grundgerüst, Zeitpläne und Zeitzone (39 Tests am Mac, noch nicht auf dem Board)
+- [x] Einstellungen, Alarme, Gerätezustand und Dosierlogik mit Grenzen (137 Tests am Mac, noch nicht auf dem Board)
 - [ ] Sensoren am Board
 - [ ] WLAN, mDNS `hydro.local`, Kopplung per PIN
 - [ ] Zeitpläne und Dosierung mit Sicherheitsgrenzen

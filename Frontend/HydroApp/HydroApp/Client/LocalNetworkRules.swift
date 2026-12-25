@@ -5,6 +5,9 @@ import Network
 /// Die Sperre zeigt sich nur als Fehler von `NWBrowser`/`NWConnection` (Apple TN3179).
 /// Reine Funktionen, damit `run-network-tests.sh` sie ohne Gerät prüfen kann.
 nonisolated enum LocalNetworkRules {
+    /// Die Erlaubnis gilt für jede Verbindung im WLAN, auch zu einer festen Adresse (Apple TN3179).
+    static let deniedText = "Ohne die Erlaubnis „Lokales Netzwerk“ erreicht die App dein Herbs nicht, auch nicht über eine feste Adresse. Erlaube sie in den Systemeinstellungen, dann verbindet sich die App von allein. Dein Herbs läuft trotzdem weiter."
+
     /// `kDNSServiceErr_PolicyDenied`: Bonjour-Fehler bei verweigertem Zugriff.
     static let policyDenied: Int32 = -65570
 

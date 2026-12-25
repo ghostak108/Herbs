@@ -9,6 +9,8 @@ protocol NotificationDelivering: AnyObject {
     /// Zeigt den iOS-Dialog. Nur aufrufen, wenn der Nutzer es im Kontext selbst ausgelöst hat.
     func requestAuthorization() async -> Bool
     func deliver(_ notification: AppNotification) async
+    /// Plant die Zustellung in `delay` Sekunden; kommt auch bei geschlossener App. Gleiche ID ersetzt die Planung.
+    func schedule(_ notification: AppNotification, after delay: TimeInterval) async
     func withdraw(_ ids: [String]) async
     /// Wird mit der Vorgangs-ID aufgerufen, wenn der Nutzer eine Benachrichtigung antippt.
     var onTap: ((String) -> Void)? { get set }
@@ -28,7 +30,11 @@ final class NotificationCoordinator {
     @ObservationIgnored private var reminders: [String: NotificationReminder]
     @ObservationIgnored private var offlineSince: Date?
     /// Wird vom Host gesetzt: Antippen einer Meldung öffnet die passende Stelle.
-    @ObservationIgnored var open: ((MessageDestination) -> Void)?
+    @ObservationIgnored var open: ((MessageDestination) -> Void)? {
+        didSet { if let target = waitingTarget, let open { waitingTarget = nil; open(target) } }
+    }
+    /// Kaltstart: Das Antippen kann ankommen, bevor `open` gesetzt ist.
+    @ObservationIgnored private var waitingTarget: MessageDestination?
 
     init(center: any NotificationDelivering, defaults: UserDefaults = .standard) {
         self.center = center
@@ -41,7 +47,8 @@ final class NotificationCoordinator {
 
     /// Antippen einer Benachrichtigung (Vorgangs-ID aus `userInfo`).
     func handleTap(id: String) {
-        open?(NotificationRules.destination(forID: id))
+        let target = NotificationRules.destination(forID: id)
+        if let open { open(target) } else { waitingTarget = target }
     }
 
     func refreshAuthorization() async {
@@ -67,6 +74,26 @@ final class NotificationCoordinator {
         NotificationRules.savePrefs(prefs, to: defaults)
     }
 
+    /// Gleicht die vorausgeplante Pausen-Erinnerung mit dem Gerät ab. Nur mit frischem Zustand aufrufen: Ohne
+    /// Verbindung bleibt die Planung bestehen, denn das Gerät beendet die Pause trotzdem.
+    func syncPause(paused: Bool, remaining: Int?, now: Date = Date()) async {
+        await refreshAuthorization()
+        let planned = defaults.object(forKey: NotificationRules.pauseEndKey) as? Date
+        guard paused, NotificationRules.canDeliver(authorization, prefs: prefs) else {
+            guard planned != nil else { return }
+            defaults.removeObject(forKey: NotificationRules.pauseEndKey)
+            await center.withdraw([NotificationRules.pauseReminderID])
+            return
+        }
+        guard let remaining else { return }
+        let end = now.addingTimeInterval(TimeInterval(remaining))
+        if let planned, abs(end.timeIntervalSince(planned)) <= NotificationRules.pauseEndTolerance { return }
+        let delay = remaining - NotificationRules.pauseReminderLead
+        guard delay > 0 else { return }
+        defaults.set(end, forKey: NotificationRules.pauseEndKey)
+        await center.schedule(NotificationRules.pauseReminder, after: TimeInterval(delay))
+    }
+
     /// Ein Durchlauf. `state` = `nil` heißt: noch keine Gerätedaten (Start). Dann bleiben die Merker der
     /// Alarme unangetastet (sonst gäbe es nach jedem Neustart doppelte Meldungen); nur „offline“ wird geprüft.
     func evaluate(alarms: [Alarm]?, autoDosing: AutoDosingState?, offline: Bool, now: Date = Date()) async {
@@ -74,7 +101,8 @@ final class NotificationCoordinator {
         await refreshAuthorization()
         guard NotificationRules.canDeliver(authorization, prefs: prefs) else { return }
 
-        let snapshot = NotificationSnapshot(alarms: alarms ?? [], autoDosing: autoDosing, offlineSince: offlineSince, now: now)
+        let snapshot = NotificationSnapshot(alarms: alarms ?? [], autoDosing: autoDosing, offlineSince: offlineSince, now: now,
+                                            developer: AppMode.stored == .developer)
         let inScope: (String) -> Bool = alarms == nil ? { $0 == "deviceOffline" } : { _ in true }
         let active = NotificationRules.active(snapshot, prefs: prefs).filter { inScope($0.id) }
         let plan = NotificationRules.plan(active: active, delivered: delivered.filter(inScope))

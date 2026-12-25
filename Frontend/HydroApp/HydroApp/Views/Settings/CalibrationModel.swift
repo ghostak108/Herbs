@@ -32,6 +32,12 @@ final class CalibrationModel {
     /// Schritt 5 (Name und Speichern) ist offen.
     private(set) var naming = false
 
+    /// Kurz nach „Weiter“ und „Lauf abbrechen“: „Testlauf starten“ erscheint an derselben Stelle, ein Doppeltipp darf die Pumpe nicht starten.
+    private(set) var startLocked = false
+    /// Dauer dieser Sperre in Sekunden.
+    static let startLock: TimeInterval = 1.5
+    private var unlockTask: Task<Void, Never>?
+
     static let stepCount = 5
 
     /// Nummer des aktuellen Assistenten-Schritts (1 bis 5); nach dem Speichern 5.
@@ -44,7 +50,11 @@ final class CalibrationModel {
         }
     }
 
-    func next() { if phase == .ready, introPage < 2 { introPage += 1 } }
+    func next() {
+        guard phase == .ready, introPage < 2 else { return }
+        introPage += 1
+        if introPage == 2 { lockStart() }
+    }
     func back() {
         if naming, phase == .measuring { naming = false } else if phase == .ready, introPage > 0 { introPage -= 1 }
     }
@@ -86,7 +96,7 @@ final class CalibrationModel {
     // MARK: Schritt 1: Kalibrierlauf
 
     func startRun() async {
-        guard phase == .ready else { return }
+        guard phase == .ready, !startLocked else { return }
         let count = min(max(steps, 1), maxSteps)
         steps = count
         guard let response = await control.send(.dosingCalibrate(steps: count), success: { _ in "Kalibrierlauf gestartet." }) else { return }
@@ -112,7 +122,18 @@ final class CalibrationModel {
     /// Lauf abbrechen (Sicherheitsaktion, keine Bestätigung nötig).
     func stopRun() async {
         await control.stopDosing()
-        if case .running = phase { phase = .ready }
+        guard case .running = phase else { return }
+        lockStart()
+        phase = .ready
+    }
+
+    private func lockStart() {
+        startLocked = true
+        unlockTask?.cancel()
+        unlockTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(Self.startLock))
+            if !Task.isCancelled { self?.startLocked = false }
+        }
     }
 
     /// Zurück zum Start (z. B. für eine zweite Messung).
@@ -136,7 +157,7 @@ final class CalibrationModel {
             await app.refreshState()
             phase = .done(stepsPerMl: saved.dosing.stepsPerMl)
         } catch let error as DeviceError {
-            saveFailure = SettingsRules.message(for: error)
+            saveFailure = SettingsRules.message(for: error, developer: true)
             phase = .measuring
         } catch {
             saveFailure = DeviceError.transport(error.localizedDescription).germanMessage
@@ -175,7 +196,7 @@ final class CalibrationModel {
             await app.refreshState()
             return nil
         } catch let error as DeviceError {
-            return SettingsRules.message(for: error)
+            return SettingsRules.message(for: error, developer: true)
         } catch {
             return DeviceError.transport(error.localizedDescription).germanMessage
         }

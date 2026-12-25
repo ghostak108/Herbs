@@ -36,15 +36,3 @@ final class MessageReadStore {
         MessagesRules.save(next, to: defaults)
     }
 }
-
-extension MessageDestination {
-    /// Tab, zu dem eine Meldung beim Tippen führt (Standardmodus).
-    var section: AppSection {
-        switch self {
-        case .home: .home
-        case .care: .care
-        case .history: .simpleHistory
-        case .settings: .settings
-        }
-    }
-}

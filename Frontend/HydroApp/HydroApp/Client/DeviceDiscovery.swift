@@ -1,5 +1,6 @@
 import Foundation
 import Network
+import Synchronization
 
 /// Ein Gerät, das auf `GET /info` geantwortet hat.
 nonisolated struct FoundDevice: Sendable, Equatable, Identifiable {
@@ -61,7 +62,7 @@ nonisolated enum DeviceDiscovery {
         let denied = LocalNetworkRules.shouldShowDenied(signalSeen: box.denied, devicesFound: devices.count)
         var hint: String?
         if devices.isEmpty && box.blocked {
-            hint = "Bonjour ist nicht erreichbar. Prüfe, ob die App auf das lokale Netzwerk zugreifen darf, oder trage die Adresse manuell ein."
+            hint = "Die automatische Suche klappt in diesem WLAN gerade nicht. Trage die Adresse deines Herbs von Hand ein."
         }
         return DiscoveryResult(devices: devices, hint: hint, localNetworkDenied: denied)
     }
@@ -71,6 +72,16 @@ nonisolated enum DeviceDiscovery {
         let client = ESP32Client(endpoint: endpoint, requestTimeout: timeout)
         guard let info = try? await client.info() else { return nil }
         return FoundDevice(endpoint: endpoint, info: info)
+    }
+
+    /// Meldet iOS für genau diese Adresse „Lokales Netzwerk verweigert“? `URLSession` sagt nur „nicht erreichbar“,
+    /// den Grund kennt erst `NWConnection`. Nur fragen, wenn `probe` schon gescheitert ist.
+    static func isDenied(_ endpoint: DeviceEndpoint) async -> Bool {
+        guard let port = NWEndpoint.Port(rawValue: UInt16(clamping: endpoint.port)) else { return false }
+        let box = BrowseBox()
+        let reached = await resolve(.hostPort(host: NWEndpoint.Host(endpoint.host), port: port), timeout: 2,
+                                    onDenied: { box.setDenied(true) })
+        return LocalNetworkRules.shouldShowDenied(signalSeen: box.denied, devicesFound: reached == nil ? 0 : 1)
     }
 
     /// Löst einen Bonjour-Dienst zu IPv4 und Port auf.
@@ -122,28 +133,29 @@ nonisolated enum DeviceDiscovery {
     }
 }
 
-private nonisolated final class BrowseBox: @unchecked Sendable {
-    private let lock = NSLock()
-    private var found: Set<NWBrowser.Result> = []
-    private var isBlocked = false
-    private var isDenied = false
+private nonisolated final class BrowseBox: Sendable {
+    private struct State {
+        var found: Set<NWBrowser.Result> = []
+        var isBlocked = false
+        var isDenied = false
+    }
+    private let state = Mutex(State())
 
-    func setResults(_ value: Set<NWBrowser.Result>) { lock.lock(); found = value; lock.unlock() }
-    func setBlocked(_ value: Bool) { lock.lock(); isBlocked = value; lock.unlock() }
-    func setDenied(_ value: Bool) { lock.lock(); isDenied = value; lock.unlock() }
-    var denied: Bool { lock.lock(); defer { lock.unlock() }; return isDenied }
-    var results: Set<NWBrowser.Result> { lock.lock(); defer { lock.unlock() }; return found }
-    var blocked: Bool { lock.lock(); defer { lock.unlock() }; return isBlocked }
+    func setResults(_ value: Set<NWBrowser.Result>) { state.withLock { $0.found = value } }
+    func setBlocked(_ value: Bool) { state.withLock { $0.isBlocked = value } }
+    func setDenied(_ value: Bool) { state.withLock { $0.isDenied = value } }
+    var denied: Bool { state.withLock { $0.isDenied } }
+    var results: Set<NWBrowser.Result> { state.withLock { $0.found } }
+    var blocked: Bool { state.withLock { $0.isBlocked } }
 }
 
 /// Stellt sicher, dass eine Fortsetzung nur einmal läuft.
-private nonisolated final class Once: @unchecked Sendable {
-    private let lock = NSLock()
-    private var done = false
+private nonisolated final class Once: Sendable {
+    private let done = Mutex(false)
     func first() -> Bool {
-        lock.lock(); defer { lock.unlock() }
-        if done { return false }
-        done = true
-        return true
+        done.withLock { done in
+            defer { done = true }
+            return !done
+        }
     }
 }

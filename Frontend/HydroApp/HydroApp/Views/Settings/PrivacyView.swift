@@ -9,11 +9,11 @@ struct PrivacyView: View {
         ("person.crop.circle.badge.xmark", "Kein Konto, kein Tracking",
          "Du brauchst kein Konto. Es gibt keine Werbung, keine Auswertung deiner Nutzung und keine Fremd-Software in der App."),
         ("iphone", "Gespeichert auf diesem Gerät",
-         "Einstellungen, Ansicht und gelesene Meldungen bleiben auf diesem Gerät. Das Zugriffs-Token für dein Herbs liegt im Schlüsselbund, nur auf diesem Gerät. Die PIN speichert die App nie."),
-        ("bell", "Meldungen entstehen hier",
-         "Benachrichtigungen berechnet die App selbst auf diesem Gerät. Es läuft nichts über einen Push-Dienst."),
+         "Einstellungen, Ansicht und gelesene Meldungen bleiben auf diesem Gerät. Der Zugang zu deinem Herbs liegt im Schlüsselbund, nur auf diesem Gerät. Die PIN speichert die App nie."),
+        ("bell", "Mitteilungen entstehen hier",
+         "Mitteilungen berechnet die App selbst auf diesem Gerät. Es läuft nichts über einen Push-Dienst."),
         ("location.slash", "Lokales Netzwerk",
-         "iOS fragt, ob Herbs Geräte in deinem Netzwerk finden darf. Das wird nur gebraucht, um dein Herbs zu erreichen. Du kannst die Freigabe in den iOS-Einstellungen ändern oder die Adresse selbst eintragen.")
+         "iOS fragt, ob Herbs Geräte in deinem Netzwerk finden darf. Das wird nur gebraucht, um dein Herbs zu erreichen. Ohne die Freigabe erreicht die App dein Herbs nicht, dein Herbs läuft trotzdem weiter. Ändern kannst du sie in den iOS-Einstellungen.")
     ]
 
     var body: some View {
@@ -25,8 +25,9 @@ struct PrivacyView: View {
                             Label(item.title, systemImage: item.symbol)
                                 .herbsCardTitleStyle()
                                 .foregroundStyle(HydroColors.ink)
+                                .accessibilityAddTraits(.isHeader)
                             Text(item.text)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(HydroColors.inkSecondary)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                     }
@@ -34,7 +35,7 @@ struct PrivacyView: View {
                 }
                 Text("Dies ist eine Kurzfassung und keine Rechtsberatung.")
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(HydroColors.inkSecondary)
             }
             .padding(16)
             .frame(maxWidth: 560)

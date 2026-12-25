@@ -7,10 +7,11 @@ FRONTEND="$(cd "$(dirname "$0")/.." && pwd)"
 SRC="$FRONTEND/HydroApp/HydroApp"
 OUT="$(mktemp -d)/settings-tests"
 
-swiftc -swift-version 5 -default-isolation MainActor -o "$OUT" \
+source "$FRONTEND/Tests/Support/swift-flags.sh"
+swiftc "${SWIFT_FLAGS[@]}" -o "$OUT" \
   "$SRC"/Models/*.swift "$SRC"/Client/*.swift "$SRC/App/AppState.swift" \
   "$SRC/Views/Control/ControlRules.swift" "$SRC/Views/Control/ControlModel.swift" \
-  "$SRC/Views/Care/CareRules.swift" "$SRC/Views/Home/HomeRules.swift" "$SRC/Views/Climate/ClimateRules.swift" "$SRC/Views/Home/PhRules.swift" "$SRC/Views/Dashboard/TileAssessment.swift" \
+  "$SRC/Views/Care/CareRules.swift" "$SRC/Views/Care/AutoDosingRules.swift" "$SRC/Views/Home/HomeRules.swift" "$SRC/Views/Climate/ClimateRules.swift" "$SRC/Views/Home/PhRules.swift" "$SRC/Views/Home/ValueRules.swift" "$SRC/Views/Dashboard/TileAssessment.swift" \
   "$SRC/App/AppMode.swift" "$SRC"/Views/Settings/SettingsMenu.swift "$SRC"/Views/Settings/SettingsRules.swift "$SRC"/Views/Settings/ThresholdRules.swift "$SRC"/Views/Settings/SettingsModel.swift "$SRC"/Views/Settings/CalibrationModel.swift \
   "$FRONTEND/Tests/SettingsTests/main.swift" 2>&1 | grep -E "error|warning" | head -40 || true
 
@@ -31,6 +32,12 @@ while IFS= read -r file; do
   fi
 done < <(grep -rlE '\b(TextField|SecureField|TextEditor)\(' "$SRC" --include=*.swift)
 [ "$fails" -eq 0 ] || exit 1
+
+# Kein Zahlenfeld mit SwiftUI-Format: Es las „2.4“ im Deutschen still als 2,0.
+if grep -rnE 'TextField\(.*(value:|format:)' "$SRC" --include=*.swift; then
+  echo "FEHLER Eingabe: TextField mit Zahlenformat"; exit 1
+fi
+echo "ok   Eingabe: kein TextField mit Zahlenformat"
 
 # Entwicklermodus ab Werk aus (Schritt H12b): Jede @AppStorage-Vorgabe für den Modus ist `.standard`, und
 # nur der Schalter in den Einstellungen setzt `appMode` (kein Mock-/Debug-/Reset-Code stellt ihn ungefragt um).

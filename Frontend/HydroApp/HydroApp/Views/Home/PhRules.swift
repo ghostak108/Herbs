@@ -15,7 +15,31 @@ nonisolated struct PhGauge: Sendable, Equatable {
     var verdict: PhRules.Verdict
 }
 
+/// Lage eines Messwerts zum guten Bereich, als Anteile der Leiste (0 = links, 1 = rechts).
+nonisolated struct RangeGauge: Sendable, Equatable {
+    var position: Double
+    var bandLo: Double?
+    var bandHi: Double?
+    var hasBand: Bool
+
+    var contains: Bool { position >= bandLo ?? 0 && position <= bandHi ?? 1 }
+}
+
+extension RangeGauge {
+    /// Der gute Bereich füllt die mittlere Hälfte der Leiste, links und rechts bleibt je ein Viertel für „zu wenig“ und „zu viel“.
+    nonisolated init?(value: Double, threshold: Threshold?) {
+        guard let lo = threshold?.min, let hi = threshold?.max, hi > lo else { return nil }
+        self.init(position: min(max(0.25 + (value - lo) / (hi - lo) * 0.5, 0), 1), bandLo: 0.25, bandHi: 0.75, hasBand: true)
+    }
+}
+
 nonisolated enum PhRules {
+    /// Grenzen einer Dashboard-Kachel. Beim pH zählt derselbe Bereich wie auf Start und in den Werten, sonst widersprechen sie sich.
+    static func limits(_ metric: Metric, phGuard: PhGuard?, threshold: Threshold?) -> Threshold? {
+        guard metric == .ph, let band = band(phGuard: phGuard, threshold: threshold) else { return threshold }
+        return Threshold(min: band.lo, max: band.hi)
+    }
+
     /// Dargestellter Ausschnitt der pH-Skala (Wasser für Pflanzen liegt weit innerhalb; Werte außerhalb stoßen am Rand an).
     static let scale: ClosedRange<Double> = 4...9
 
@@ -48,16 +72,6 @@ nonisolated enum PhRules {
         if let lo = band.lo, value < lo { return .tooAcidic }
         if let hi = band.hi, value > hi { return .tooBasic }
         return .inRange
-    }
-
-    /// Kurzer Erklärsatz unter der Skala (Klartext, keine Handlungsanweisung: die steht im Hinweis der Karte).
-    static func caption(_ verdict: Verdict) -> String {
-        switch verdict {
-        case .inRange: "Der Säuregrad passt."
-        case .tooAcidic: "Das Wasser ist zu sauer."
-        case .tooBasic: "Das Wasser ist zu basisch."
-        case .noRange: "Links ist das Wasser sauer, rechts basisch."
-        }
     }
 
     /// Die pH-Kurve zeigt der einfache Verlauf nur, wenn das Gerät einen pH-Sensor meldet.

@@ -3,9 +3,6 @@ import Foundation
 // Test des Verbindungsablaufs (ConnectionManager, AppState, Entwurf der Einstellungen) mit der einstellbaren
 // Attrappe `ScriptedDeviceClient`: ohne Netzwerk, ohne Gerät, mit eigener Uhr. Aufruf: run-connection-tests.sh
 
-/// Ersatz für `App/AppSection.swift` (dort hängen die SwiftUI-Ansichten dran).
-enum AppSection { case dashboard }
-
 var failures = 0
 var checks = 0
 
@@ -51,6 +48,8 @@ final class World {
     /// Welche Adressen gerade auf die Suche antworten.
     var reachable: Set<String> = []
     var searches = 0
+    /// iOS sperrt „Lokales Netzwerk“: Auch eine feste Adresse antwortet dann nicht.
+    var networkDenied = false
     var clock = Date(timeIntervalSince1970: 1_800_000_000)
 
     init(debug: Bool = false, source: DeviceSource? = nil, mode: AppMode = .standard, start: Bool = true,
@@ -73,6 +72,7 @@ final class World {
             searches += 1
             return DiscoveryResult(devices: reachable.sorted().compactMap { found($0) })
         }
+        services.isDenied = { [unowned self] _ in networkDenied }
         services.makeClient = { [unowned self] endpoint, _ in
             if let device = self.devices[endpoint.host] { return device }
             return OfflineDeviceClient()
@@ -89,6 +89,7 @@ final class World {
     var isMock: Bool { app.client is MockDeviceClient }
     var water: Double? { app.state?.measurements.waterTempC }
     var isConnected: Bool { if case .connected = link.state { true } else { false } }
+    var isDenied: Bool { if case .localNetworkDenied = link.state { true } else { false } }
     var isFailed: Bool { if case .failed = link.state { true } else { false } }
     var needsPairing: Bool { if case .needsPairing = link.state { true } else { false } }
 
@@ -249,6 +250,22 @@ func testRecovery() async {
     manual.link.watchdogTick()
     check(manual.isFailed, "Falsche Adresse: Meldung verschwindet nicht, nur weil das alte Gerät noch antwortet")
     manual.close()
+
+    // C08: feste Adresse, aber iOS sperrt das lokale Netzwerk. „Adresse falsch“ wäre die falsche Fährte.
+    let locked = World(source: .device, start: false)
+    locked.networkDenied = true
+    locked.link.preferManualAddress()
+    locked.defaults.set("10.0.0.1", forKey: "manualHost")
+    locked.link.connect()
+    check(await waitUntil { locked.isDenied }, "Feste Adresse, Netzwerk gesperrt: Hinweis auf die Erlaubnis")
+    let allowed = await entry("10.0.0.1", "A", water: 20)
+    locked.devices["10.0.0.1"] = allowed.device
+    locked.infos["10.0.0.1"] = allowed.info
+    locked.reachable = ["10.0.0.1"]
+    locked.networkDenied = false
+    locked.link.retryWhenActive()
+    check(await waitUntil { locked.isConnected }, "Erlaubnis erteilt: verbindet sich von allein")
+    locked.close()
 }
 
 // MARK: - APPN-9: alte Antworten nach Gerätewechsel
@@ -470,6 +487,72 @@ func testEvents() async {
     live.stop()
 }
 
+// MARK: - C08: wirklich die letzten 7 Tage
+
+func testSevenDays() async {
+    print("Meldungen der letzten 7 Tage (C08)")
+    let now = Date()
+    // Rhythmus „Jungpflanzen“: 96 Schaltungen am Tag, 7 Tage lang, dazwischen jeden Tag ein Alarm.
+    let switching = (0..<672).map { i in
+        DeviceEvent(tUtc: now.addingTimeInterval(-Double(i) * 900 - 60), type: "circulation_changed",
+                    data: ["reason": .string("schedule"), "on": .bool(i % 2 == 0)], eventId: "s-\(i)")
+    }
+    let alarms = (0..<7).map { day in
+        DeviceEvent(tUtc: now.addingTimeInterval(-Double(day) * 86_400 - 80_000), type: "alarm_raised",
+                    data: ["code": .string("ph_high")], eventId: "a-\(day)")
+    }
+    let tooOld = DeviceEvent(tUtc: now.addingTimeInterval(-8 * 86_400), type: "alarm_raised", data: ["code": .string("ph_low")], eventId: "old")
+    func alarmCount(_ app: AppState) -> Int { app.recentEvents.filter { $0.type == "alarm_raised" }.count }
+
+    let device = makeDevice("A", water: 20)
+    device.eventLog = switching + alarms + [tooOld]
+    let app = AppState(client: device, fallbackInterval: .seconds(60))
+    check(!app.hasAllEvents, "Vor dem Laden: „nichts passiert“ wäre geraten")
+    app.start()
+    check(await waitUntil { app.hasAllEvents }, "Alles geladen")
+    check(alarmCount(app) == 7, "672 Schaltungen in 7 Tagen: alle 7 Alarme da (\(alarmCount(app)))")
+    check(app.recentEvents.count == 679 && Set(app.recentEvents.map(\.id)).count == 679, "Jedes Ereignis genau einmal (\(app.recentEvents.count))")
+    check(device.eventLimits.allSatisfy { $0 <= 500 } && device.count(.events) == 2, "Zwei Abfragen, je höchstens 500")
+
+    // Kurze Unterbrechung: eine Seite genügt, sie schließt an Bekanntes an.
+    device.sendLive(hello)
+    await pause()
+    let before = device.count(.events)
+    device.sendLive(.disconnected)
+    device.sendLive(hello)
+    check(await waitUntil { device.count(.events) > before }, "Nach der Unterbrechung wird nachgeladen")
+    await pause()
+    check(device.count(.events) == before + 1 && alarmCount(app) == 7, "Lückenlos: eine Abfrage reicht")
+    app.stop()
+
+    // Die zweite Seite scheitert: nicht so tun, als wäre alles da; später vollständig nachholen.
+    let flaky = makeDevice("B", water: 20)
+    flaky.eventLog = switching + alarms
+    flaky.script[.events] = [.answer, .fail(.timeout)]
+    let partial = AppState(client: flaky, fallbackInterval: .seconds(60))
+    partial.start()
+    check(await waitUntil { flaky.count(.events) >= 2 && flaky.liveStreams == 1 }, "Zweite Seite abgefragt")
+    check(!partial.hasAllEvents && !partial.recentEvents.isEmpty, "Teil geladen: Liste gefüllt, aber nicht als vollständig gemeldet")
+    check(await waitUntil { partial.eventsFailed }, "Gescheitertes Laden ist sichtbar (C63)")
+    await partial.reloadEvents()      // „Erneut versuchen“
+    check(partial.hasAllEvents, "Rest nachgeholt")
+    check(!partial.eventsFailed, "Nach dem Erfolg steht kein Fehler mehr da")
+    check(alarmCount(partial) == 7, "Danach alle Alarme da (\(alarmCount(partial)))")
+
+    // Gerätewechsel mitten im Laden: Ereignisse von B landen nicht bei C.
+    let next = makeDevice("C", water: 20)
+    next.eventLog = []
+    partial.replaceClient(next, cache: nil)
+    check(!partial.hasAllEvents && partial.recentEvents.isEmpty, "Neues Gerät: Liste leer und noch nicht vollständig")
+    check(await waitUntil { partial.hasAllEvents }, "Neues Gerät ohne Ereignisse: jetzt gilt „nichts passiert“")
+    check(partial.recentEvents.isEmpty, "Keine Ereignisse vom alten Gerät")
+    partial.stop()
+
+    // Obergrenze: Schaltungen nach Plan weichen, Alarme nie.
+    let kept = DeviceEvent.merged(switching, with: alarms, limit: 100)
+    check(kept.count == 100 && kept.filter { $0.type == "alarm_raised" }.count == 7, "Zu viel: Alarme bleiben")
+}
+
 // MARK: - APPN-2, API-19: Alter der Daten, unlesbarer Zustand
 
 func testDataAge() async {
@@ -602,6 +685,7 @@ await testSettingsDraft()
 await testSuspendResume()
 await testControlSettings()
 await testEvents()
+await testSevenDays()
 await testDataAge()
 await testPairing()
 print("\(checks - failures) von \(checks) Prüfungen ok")

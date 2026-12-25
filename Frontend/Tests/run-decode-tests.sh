@@ -9,7 +9,8 @@ SRC="$FRONTEND/HydroApp/HydroApp"
 OUT="$(mktemp -d)/decode-tests"
 
 # Gleiche Vorgaben wie das Xcode-Projekt: Swift 5-Modus, Standard-Isolation MainActor.
-swiftc -swift-version 5 -default-isolation MainActor -o "$OUT" \
+source "$FRONTEND/Tests/Support/swift-flags.sh"
+swiftc "${SWIFT_FLAGS[@]}" -o "$OUT" \
   "$SRC"/Models/*.swift "$SRC"/Client/*.swift "$FRONTEND/Tests/DecodeTests/main.swift" 2>&1 | grep -E "error|warning" | head -40 || true
 
 "$OUT" "$FRONTEND/Fixtures"

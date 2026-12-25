@@ -38,9 +38,27 @@ check(MessagesRules.destination(of: raised("level_empty", critical: true)) == .c
 check(MessagesRules.destination(of: raised("level_pct_low")) == .care, "Wasserstand niedrig → Pflege")
 check(MessagesRules.destination(of: raised("ec_mS_cm_low")) == .history, "Nährstoffe → Verlauf")
 check(MessagesRules.destination(of: raised("water_temp_C_high")) == .history, "Wassertemperatur → Verlauf")
-check(MessagesRules.destination(of: cleared("ph_low")) == .history, "pH wieder gut → Verlauf")
+check(MessagesRules.destination(of: cleared("ph_low")) == .home && MessagesRules.destination(of: raised("ph_high")) == .home, "pH → Start (kein einfacher Verlauf)")
 check(MessagesRules.destination(of: raised("sensor_error:ph")) == .home, "Sensorfehler → Start")
-check(MessagesRules.destination(of: raised("lux_low")) == .home, "Licht → Start (kein Verlauf)")
+check(["lux_low", "air_temp_C_high", "air_humidity_pct_low"].allSatisfy { MessagesRules.destination(of: raised($0)) == .history }, "Licht und Luft → Verlauf")
+check(MessagesRules.destination(of: raised("sensor_error:lux")) == .home, "Sensorfehler Licht → Start")
+// C63: Kopfkarte sagt dasselbe wie Start und führt weiter
+func summary(_ level: HomeLevel, _ action: HomeAction? = nil) -> HomeSummary { HomeSummary(level: level, headline: "Aussage", hint: "Hinweis", cards: [], items: [], action: action) }
+func head(_ level: HomeLevel, _ action: HomeAction? = nil, _ data: DataStatus = .current) -> MessagesHead? { MessagesRules.head(summary: summary(level, action), data: data) }
+for level in [HomeLevel.good, .settling] {
+    check(head(level)?.level == .good && head(level)?.title == "Alles ruhig" && head(level)?.button == nil, "Kopf \(level): ruhig")
+}
+for level in [HomeLevel.notice, .action, .unknown] {
+    check(head(level)?.level == level && head(level)?.title == "Aussage" && head(level)?.detail == "Hinweis" && head(level)?.button == .go(.home), "Kopf \(level): wie Start, mit Weg dorthin")
+}
+check(head(.action, .alarmHelp("level_empty"))?.button == .help(.alarmHelp("level_empty")), "Kopf rot: „Was tun?“ zur Ursache")
+check(head(.notice, .blockHelp(.notCalibrated))?.button == .help(.blockHelp(.notCalibrated)), "Kopf Einrichtung: Hilfe")
+check(head(.notice, .resumePump)?.button == .go(.care) && head(.notice, .choosePlan)?.button == .go(.care), "Kopf pausiert, ohne Zeitplan → Pflege")
+for data in DataStatus.allCases where data != .current {
+    check(head(.good, nil, data)?.level == .unknown && head(.action, .alarmHelp("x"), data)?.button == nil, "Kopf \(data): nie grün, kein Knopf")
+    check(MessagesRules.head(summary: nil, data: data)?.level == .unknown, "Kopf \(data): sagt es auch, wenn es nie lesbare Werte gab")
+}
+check(MessagesRules.head(summary: nil, data: .current) == nil, "Kopf ohne Zustand: nichts behaupten")
 check(MessagesRules.destination(of: raised("sd_error")) == .home, "Allgemeiner Alarm → Start")
 check(MessagesRules.destination(of: ev("dosing_started")) == .care, "Düngen → Pflege")
 check(MessagesRules.destination(of: ev("circulation_changed")) == .care, "Pumpe → Pflege")
@@ -76,25 +94,23 @@ check(MessagesRules.markAllRead([a], in: allRead).readUntil == d.tUtc, "Grenze g
 let pr = MessagesRules.pruned(MessageReadState(readUntil: nil, readIDs: [a.id, "weg@1"]), events: all)
 check(pr.readIDs == [a.id], "Aufräumen: nur noch vorhandene IDs")
 
-// MARK: Sortierung und Gruppen
-let ordered = MessagesRules.sorted(all)
-check(ordered.map(\.id) == [d.id, a.id, b.id, c.id], "Sortierung: Wichtig (neu→alt), Hinweis, Info")
-let tie1 = ev("failsafe_entered", at: 50), tie2 = ev("failsafe_left", at: 50)
-check(MessagesRules.sorted([tie2, tie1]).map(\.id) == [tie1.id, tie2.id], "Gleiche Zeit: höhere Stufe zuerst")
-check(MessagesRules.sorted([]).isEmpty, "Leere Liste")
-let g0 = MessagesRules.groups(all, state: .empty)
-check(g0.important.map(\.id) == [d.id, a.id], "Gruppe Wichtig: beide ungelesenen")
-check(g0.others.map(\.id) == [c.id, b.id], "Weitere: neueste zuerst")
-let g1 = MessagesRules.groups(all, state: MessagesRules.markRead(d, in: .empty))
-check(g1.important.map(\.id) == [a.id], "Gelesene wichtige verlassen die Gruppe Wichtig")
-check(g1.others.map(\.id) == [d.id, c.id, b.id], "… und stehen unter Weitere nach Zeit")
-check(g1.important.count + g1.others.count == all.count, "Nichts geht verloren")
+// MARK: Notprogramm ist eine Meldung (C63)
+func pump(_ reason: String, at s: TimeInterval) -> DeviceEvent { ev("circulation_changed", ["reason": .string(reason)], at: s) }
+let begin = ev("failsafe_entered", at: 1000), end = ev("failsafe_left", at: 9000)
+let noise = [raised("failsafe_active", critical: true, at: 1000), raised("time_not_set", at: 1002), pump("failsafe", at: 1001), pump("failsafe", at: 1900),
+             cleared("failsafe_active", at: 9000), cleared("time_not_set", at: 9001)]
+check(MessagesRules.listed([begin] + noise + [end]) == [begin, end], "Notprogramm: Beginn und Ende, sonst nichts")
+check(MessagesRules.unreadImportantCount([begin] + noise, state: .empty) == 1, "Notprogramm: eine 1 am Tab")
+check(MessagesRules.listed([raised("time_not_set", at: 880), begin]) == [begin], "Warnung bis 120 s vor dem Beginn gehört dazu")
+check(MessagesRules.listed([raised("time_not_set", at: 800), begin]).count == 2, "Früher: eigene Meldung")
+check(MessagesRules.listed(noise) == noise, "Ohne Beginn in der Liste verschwindet nichts")
+check(MessagesRules.listed([begin, raised("level_empty", critical: true, at: 1000)]).count == 2, "Tank leer im Notprogramm bleibt eigene Meldung")
 
 // MARK: Kennung (APPR-6): zwei Alarme derselben Sekunde
 let same1 = raised("level_empty", critical: true, at: 500), same2 = raised("failsafe_active", critical: true, at: 500)
 check(same1.id != same2.id, "Gleiche Sekunde, anderer Code: eigene Kennung")
-let sameGroups = MessagesRules.groups([same1, same2], state: MessagesRules.markRead(same1, in: .empty))
-check(sameGroups.important.map(\.id) == [same2.id] && sameGroups.others.map(\.id) == [same1.id], "Einen gelesen: der andere bleibt ungelesen")
+let one = MessagesRules.markRead(same1, in: .empty)
+check(MessagesRules.isRead(same1, in: one) && !MessagesRules.isRead(same2, in: one), "Einen gelesen: der andere bleibt ungelesen")
 let job1 = ev("auto_dose_finished", ["job_id": .string("d-1")], at: 500), job2 = ev("auto_dose_finished", ["job_id": .string("d-2")], at: 500)
 check(job1.id != job2.id, "Gleiche Sekunde, anderer Auftrag: eigene Kennung")
 check(DeviceEvent(tUtc: t0, type: "x", eventId: "e-1").id != DeviceEvent(tUtc: t0, type: "x", eventId: "e-2").id, "Kennung vom Gerät zählt")
@@ -110,8 +126,13 @@ check(earlyRead.readUntil == a.tUtc, "Grenze kommt nur aus gültigen Uhrzeiten")
 check(MessagesRules.markAllRead([early], in: .empty).readUntil == nil, "Nur Ereignisse ohne Uhrzeit: keine Grenze 1970")
 
 check(MessageRules.dayTitle(.distantPast) == "Uhrzeit unbekannt" && EventRules.timeText(early.tUtc) == "Uhrzeit unbekannt", "Nie „1970“ in der Anzeige")
+check(MessageRules.dayInSentence(t0, now: t0) == "heute" && MessageRules.dayInSentence(t0, now: t0.addingTimeInterval(5 * 86_400)) == MessageRules.dayTitle(t0, now: t0.addingTimeInterval(5 * 86_400)), "Tag im Satz: heute klein, Datum unverändert")
+// C08: Schaltungen nach Plan ausblenden, alles andere an der Pumpe bleibt.
+let planned = ev("circulation_changed", ["reason": .string("schedule")])
+let notable = ["manual", "failsafe", "dry_run_protection", "neu"].map { ev("circulation_changed", ["reason": .string($0)]) }
+check(MessagesRules.listed([planned] + notable) == notable, "Nur Schaltungen nach Zeitplan fehlen")
 let pumpPause = ev("auto_dosing_blocked", ["reason": .string("pump_off")]), tankPause = ev("auto_dosing_blocked", ["reason": .string("tank_empty")])
-check(MessagesRules.listed([pumpPause, tankPause]) == [tankPause] && MessagesRules.groups([pumpPause, tankPause], state: .empty).others == [tankPause],
+check(MessagesRules.listed([pumpPause, tankPause]) == [tankPause],
       "Pumpenpause nicht auflisten, andere Sperren schon")
 
 // MARK: Automatische Dosen in Klartext (APPR-8)

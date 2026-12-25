@@ -27,12 +27,12 @@ nonisolated final class ESP32Client: DeviceClient {
     // MARK: DeviceClient
 
     func info() async throws -> DeviceInfo {
-        try decode(try await send("GET", "info", auth: false))
+        try await decode(await send("GET", "info", auth: false))
     }
 
     func pair(pin: String, clientName: String) async throws -> PairResponse {
         let body = try APICoding.encoder().encode(PairRequest(pin: pin, clientName: clientName))
-        return try decode(try await send("POST", "pair", body: body, auth: false))
+        return try await decode(await send("POST", "pair", body: body, auth: false))
     }
 
     func unpair() async throws {
@@ -40,7 +40,7 @@ nonisolated final class ESP32Client: DeviceClient {
     }
 
     func state() async throws -> DeviceState {
-        try decode(try await send("GET", "state"))
+        try await decode(await send("GET", "state"))
     }
 
     func history(from: Date, to: Date, resolution: Int?, fields: [Metric]?) async throws -> HistoryResponse {
@@ -51,29 +51,29 @@ nonisolated final class ESP32Client: DeviceClient {
             query.append(URLQueryItem(name: "fields", value: fields.map(\.rawValue).joined(separator: ",")))
         }
         // Das Gerät streamt die Antwort von der SD-Karte: großzügiger als die übrigen Anfragen.
-        return try decode(try await send("GET", "history", query: query, timeout: 30))
+        return try await decode(await send("GET", "history", query: query, timeout: 30))
     }
 
     func events(from: Date, to: Date, limit: Int) async throws -> [DeviceEvent] {
         let query = [URLQueryItem(name: "from", value: Self.timestamp(from)),
                      URLQueryItem(name: "to", value: Self.timestamp(to)),
                      URLQueryItem(name: "limit", value: String(limit))]
-        let wrapper: EventsResponse = try decode(try await send("GET", "events", query: query))
+        let wrapper: EventsResponse = try await decode(await send("GET", "events", query: query))
         return wrapper.events
     }
 
     func settings() async throws -> DeviceSettings {
-        try decode(try await send("GET", "settings"))
+        try await decode(await send("GET", "settings"))
     }
 
     func updateSettings(_ patch: SettingsPatch) async throws -> DeviceSettings {
         let body = try APICoding.encoder().encode(patch)
-        return try decode(try await send("PUT", "settings", body: body))
+        return try await decode(await send("PUT", "settings", body: body))
     }
 
     func control(_ request: ControlRequest) async throws -> ControlResponse {
         let body = try APICoding.encoder().encode(request)
-        return try decode(try await send("POST", "control", body: body))
+        return try await decode(await send("POST", "control", body: body))
     }
 
     func liveUpdates() -> AsyncStream<LiveUpdate> {
@@ -82,7 +82,7 @@ nonisolated final class ESP32Client: DeviceClient {
 
     // MARK: HTTP
 
-    private struct EventsResponse: Decodable { var events: [DeviceEvent] }
+    private struct EventsResponse: Decodable, Sendable { var events: [DeviceEvent] }
 
     /// UTC, Sekundenauflösung, Suffix `Z` (API.md Abschnitt 1).
     static func timestamp(_ date: Date) -> String {
@@ -111,7 +111,7 @@ nonisolated final class ESP32Client: DeviceClient {
         }
         guard let http = response as? HTTPURLResponse else { throw DeviceError.transport("Keine HTTP-Antwort") }
         guard (200..<300).contains(http.statusCode) else {
-            if let body = try? APICoding.decoder().decode(APIErrorBody.self, from: data) {
+            if let body = try? await APICoding.decodeInBackground(APIErrorBody.self, from: data) {
                 throw DeviceError.api(status: http.statusCode, body: body)
             }
             // Kein Fehlerformat (z. B. Fehlerseite eines Proxys): HTTP-Klasse und Status anzeigen.
@@ -120,9 +120,9 @@ nonisolated final class ESP32Client: DeviceClient {
         return data
     }
 
-    private func decode<T: Decodable>(_ data: Data) throws -> T {
+    private func decode<T: Decodable & Sendable>(_ data: Data) async throws -> T {
         do {
-            return try APICoding.decoder().decode(T.self, from: data)
+            return try await APICoding.decodeInBackground(T.self, from: data)
         } catch {
             throw DeviceError.decoding(String(describing: error).prefix(160).description)
         }

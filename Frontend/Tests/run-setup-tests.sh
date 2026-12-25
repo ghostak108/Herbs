@@ -6,7 +6,8 @@ FRONTEND="$(cd "$(dirname "$0")/.." && pwd)"
 SRC="$FRONTEND/HydroApp/HydroApp"
 OUT="$(mktemp -d)/setup-tests"
 
-swiftc -swift-version 5 -default-isolation MainActor -o "$OUT" \
-  "$SRC/Views/Welcome/SetupRules.swift" "$FRONTEND/Tests/SetupTests/main.swift" 2>&1 | grep -E "error|warning" | head -40 || true
+source "$FRONTEND/Tests/Support/swift-flags.sh"
+swiftc "${SWIFT_FLAGS[@]}" -o "$OUT" \
+  "$SRC/Views/Welcome/SetupRules.swift" "$SRC/Client/LocalNetworkRules.swift" "$FRONTEND/Tests/SetupTests/main.swift" 2>&1 | grep -E "error|warning" | head -40 || true
 
 "$OUT"

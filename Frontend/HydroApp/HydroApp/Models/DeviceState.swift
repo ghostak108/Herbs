@@ -15,6 +15,8 @@ nonisolated enum CirculationMode: String, FallbackStringEnum {
 nonisolated enum CirculationReason: String, FallbackStringEnum {
     case schedule, manual, failsafe
     case dryRunProtection = "dry_run_protection"
+    /// Seit API v1.5: läuft wegen einer Dosis oder ihrer Mischzeit.
+    case dosing
     case unknown
     static var fallback: CirculationReason { .unknown }
 }
@@ -41,6 +43,8 @@ nonisolated enum AutoDosingBlockReason: String, FallbackStringEnum {
     case alarmActive = "alarm_active"
     case tankEmpty = "tank_empty"
     case pumpOff = "pump_off"
+    /// Seit API v1.5: WLAN länger als 10 min weg.
+    case wifiLost = "wifi_lost"
     case notCalibrated = "not_calibrated"
     case rateLimit = "rate_limit"
     case dailyLimit = "daily_limit"

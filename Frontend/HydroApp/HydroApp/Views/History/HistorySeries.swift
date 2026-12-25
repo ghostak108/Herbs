@@ -64,6 +64,18 @@ nonisolated struct MetricSeries: Sendable, Equatable {
 
     var isEmpty: Bool { shownCount == 0 }
     var allPoints: [SeriesPoint] { segments.flatMap(\.points) }
+
+    /// Nächster Punkt zur Zeit unter dem Finger; `nil` in einer Lücke. Ein Punkt gilt für seinen ganzen Bucket
+    /// (`resolution` Sekunden ab `t`), so ist auch ein Einzelpunkt zwischen zwei Lücken zu treffen.
+    func point(at date: Date, resolution: Int) -> SeriesPoint? {
+        let width = TimeInterval(resolution)
+        for segment in segments {
+            guard let first = segment.points.first, let last = segment.points.last,
+                  date >= first.t.addingTimeInterval(-width / 2), date <= last.t.addingTimeInterval(width) else { continue }
+            return segment.points.min { abs($0.t.timeIntervalSince(date)) < abs($1.t.timeIntervalSince(date)) }
+        }
+        return nil
+    }
 }
 
 nonisolated enum SeriesBuilder {
@@ -105,6 +117,27 @@ nonisolated enum SeriesBuilder {
             let share = Swift.max(3, Int((Double(maxPoints) * Double(segment.points.count) / Double(total)).rounded()))
             return SeriesSegment(id: segment.id, points: LTTB.downsample(segment.points, threshold: share))
         }
+    }
+}
+
+/// Gesprochene Kernaussage eines Diagramms (VoiceOver): Spanne, Lage zu den Grenzen, Lücken.
+nonisolated enum ChartSpeech {
+    /// `format` ist `nil`, wo der Standardmodus keine Zahlen nennt (`ValueRules.showsNumber`).
+    static func core(_ series: MetricSeries, lower: Double?, upper: Double?, format: ((Double) -> String)?) -> String {
+        let points = series.allPoints
+        guard let low = points.map(\.min).min(), let high = points.map(\.max).max() else { return "Keine Daten" }
+        var parts: [String] = []
+        if let format { parts.append(format(low) == format(high) ? "Durchgehend \(format(low))." : "Zwischen \(format(low)) und \(format(high)).") }
+        let below = lower.map { low < $0 } ?? false, above = upper.map { high > $0 } ?? false
+        switch (below, above) {
+        case (true, true): parts.append("Zeitweise unter der unteren und über der oberen Grenze.")
+        case (true, false): parts.append("Zeitweise unter der unteren Grenze.")
+        case (false, true): parts.append("Zeitweise über der oberen Grenze.")
+        case (false, false): if lower != nil || upper != nil { parts.append("Immer innerhalb der Grenzen.") } else if format == nil { parts.append("Ohne festgelegten guten Bereich.") }
+        }
+        let gaps = series.segments.count - 1
+        if gaps > 0 { parts.append(gaps == 1 ? "Eine Lücke ohne Daten." : "\(gaps) Lücken ohne Daten.") }
+        return parts.joined(separator: " ")
     }
 }
 

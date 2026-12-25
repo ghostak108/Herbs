@@ -35,12 +35,15 @@ let placeholders = MockAutoDosingPlaceholders.settings
 @MainActor
 func run() async {
     // 1. Regel (reine Funktion)
+    var ruleSettings = placeholders // runde Zahlen nur für die Regel
+    ruleSettings.targetEcMsCm = 1.8
+    ruleSettings.doseMl = 1.0
     func input(_ edit: (inout AutoDosingInput) -> Void = { _ in }) -> AutoDosingInput {
         var i = AutoDosingInput(
-            now: at(10, 0), settings: placeholders, phGuard: MockAutoDosingPlaceholders.phGuard,
+            now: at(10, 0), settings: ruleSettings, phGuard: MockAutoDosingPlaceholders.phGuard,
             dosing: baseSettings.dosing, hardLimits: baseSettings.hardLimits,
-            ec: 1.5, ecStatus: .ok, ph: 6.0, phStatus: .ok, tankEmpty: false, pumpOn: true, calibrated: true,
-            criticalAlarm: false, jobRunning: false, lastDoseEnd: nil, lastAutoDoseEnd: nil,
+            ec: 1.5, ecStatus: .ok, ph: 6.0, phStatus: .ok, tankEmpty: false, pumpOn: true, pumpPausedByHand: false, calibrated: true,
+            criticalAlarm: false, jobRunning: false, lastDoseEnd: nil, mixedS: nil,
             dosesLastHour: 0, dosedLastHourMl: 0, dosedTodayMl: 0)
         edit(&i)
         return i
@@ -49,7 +52,7 @@ func run() async {
 
     check(plan().state == .dosing && plan().doseMl == 1.0, "EC unter Ziel minus Band: eine Portion")
     check(plan { $0.ec = 1.7 }.state == .idle, "genau am unteren Bandrand: nichts zu tun")
-    check(plan { $0.ec = 2.4 }.state == .idle, "über dem Ziel: nichts zu tun")
+    check(plan { $0.ec = 1.95 }.state == .idle, "über dem Ziel: nichts zu tun")
     check(plan { $0.settings.doseMl = 8 }.doseMl == 5.0, "Portion durch dosing.max_single_ml begrenzt")
     check(plan { $0.settings.doseMl = 8; $0.hardLimits.maxSingleMl = 3 }.doseMl == 3.0, "Portion durch hard_limits begrenzt")
     check(plan { $0.settings.enabled = false }.state == .off, "Schalter aus: off")
@@ -74,19 +77,37 @@ func run() async {
     check(plan { $0.ph = 5.0 }.state == .dosing && plan { $0.ph = 7.0 }.state == .dosing, "pH genau auf der Grenze erlaubt")
     check(reason { $0.criticalAlarm = true } == .alarmActive, "kritischer Alarm")
     check(reason { $0.tankEmpty = true } == .tankEmpty, "Tank leer")
-    check(reason { $0.pumpOn = false } == .pumpOff, "Umwälzpumpe steht")
-    check(plan { $0.pumpOn = false; $0.dosing.requireCirculation = false }.state == .dosing, "Pumpe egal, wenn require_circulation aus")
+    check(reason { $0.pumpOn = false; $0.pumpPausedByHand = true } == .pumpOff, "Pumpe von Hand pausiert")
+    check(plan { $0.pumpOn = false }.state == .dosing, "Zykluspause ist keine Sperre: Dosis startet")
+    check(plan { $0.pumpOn = false; $0.ec = 1.95 }.state == .idle, "Zykluspause im Zielbereich: idle")
+    for s in [SensorStatus.missing, .unknown] {
+        check(reason { $0.phStatus = s; $0.ph = nil } == .sensorError, "pH \(s.rawValue) bei gesetzter Grenze: gesperrt")
+        check(plan { $0.phStatus = s; $0.ph = nil; $0.phGuard = nil }.state == .dosing, "pH \(s.rawValue) ohne Grenze: keine Sperre")
+    }
+    check(reason { $0.phStatus = .outOfRange } == .outOfRange, "pH über Messbereich")
+    check(reason { $0.ec = 0 } == .sensorError && reason { $0.ec = 0.11 } == .sensorError, "EC nahe 0: Sensorfehler, keine Dosis")
+    check(plan { $0.ec = 0.12 }.state == .dosing, "EC genau an der Untergrenze gilt")
+    check(reason { $0.ec = 2.0 } == .outOfRange && reason { $0.ecStatus = .outOfRange } == .outOfRange, "EC am Messbereichsende")
+    check(reason { $0.wifiLost = true } == .wifiLost, "WLAN zu lange weg")
+    check(reason { $0.levelStatus = .error; $0.tankEmpty = true } == .sensorError, "Füllstand unklar: Sensorfehler, nicht Tank leer")
+    check(reason { $0.criticalAlarm = true; $0.tankEmpty = true } == .tankEmpty, "Reihenfolge: Tank leer vor Alarm")
+    check(reason { $0.hardLimits.maxPerDayMl = 10; $0.dosedTodayMl = 9.5 } == .dailyLimit, "harte Tagesgrenze gewinnt")
+    check(plan { $0.settings.doseMl = 0.05 }.state == .off, "Portion unter 0,1 ml ist nicht ausführbar")
+    check(plan { $0.pumpPausedByHand = true; $0.dosing.requireCirculation = false }.state == .dosing, "Pumpe egal, wenn require_circulation aus")
     check(reason { $0.calibrated = false } == .notCalibrated, "nicht eingemessen")
-    check(reason { $0.ecStatus = .error; $0.tankEmpty = true; $0.pumpOn = false } == .sensorError, "Reihenfolge: Sensor vor Tank vor Pumpe")
-    check(reason { $0.tankEmpty = true; $0.pumpOn = false } == .tankEmpty, "Reihenfolge: Tank vor Pumpe")
-    check(reason { $0.ec = 2.0; $0.tankEmpty = true } == .tankEmpty, "Sperre gilt auch im Zielbereich")
+    check(reason { $0.ecStatus = .error; $0.tankEmpty = true; $0.pumpPausedByHand = true } == .sensorError, "Reihenfolge: Sensor vor Tank vor Pumpe")
+    check(reason { $0.tankEmpty = true; $0.pumpPausedByHand = true } == .tankEmpty, "Reihenfolge: Tank vor Pumpe")
+    check(reason { $0.ec = 1.95; $0.tankEmpty = true } == .tankEmpty, "Sperre gilt auch im Zielbereich")
 
     let running = plan { $0.jobRunning = true }
     check(running.state == .dosing && running.doseMl == nil, "laufende Dosis: Zustand dosing, keine zweite")
-    let waiting = plan { $0.lastAutoDoseEnd = at(9, 59) }
+    let waiting = plan { $0.mixedS = 60 }
     check(waiting.state == .waitingMix && waiting.nextCheck == at(10, 1) && waiting.doseMl == nil, "Mischzeit: waiting_mix bis zum Ende")
-    check(plan { $0.lastAutoDoseEnd = at(9, 58) }.state == .dosing, "Mischzeit vorbei: nächste Portion")
-    check(plan { $0.lastAutoDoseEnd = at(9, 59); $0.ec = 2.0 }.state == .waitingMix, "Mischzeit läuft auch im Zielbereich weiter")
+    check(plan { $0.mixedS = 120 }.state == .dosing, "Mischzeit vorbei: nächste Portion")
+    check(plan { $0.mixedS = 60; $0.ec = 1.95 }.state == .waitingMix, "Mischzeit läuft auch im Zielbereich weiter")
+
+    check(plan { $0.lastDoseEnd = at(9, 0); $0.mixedS = 60; $0.pumpOn = false } == .init(state: .waitingMix, reason: nil, nextCheck: nil, doseMl: nil), "Mischzeit steht bei stehender Pumpe, Ende offen")
+    check(plan { $0.mixedS = 500; $0.ecMeasuredAfterMix = false }.state == .waitingMix, "alter EC-Wert nach der Mischzeit: keine zweite Dosis")
 
     check(reason { $0.dosesLastHour = 6 } == .rateLimit, "max_doses_per_hour")
     check(reason { $0.dosedLastHourMl = 14.5 } == .rateLimit, "Stundenmenge (dosing.max_per_hour_ml)")
@@ -95,7 +116,7 @@ func run() async {
     check(reason { $0.lastDoseEnd = at(9, 59, 30) } == .rateLimit, "Mindestabstand (min_interval_s)")
     check(reason { $0.dosedTodayMl = 19.5 } == .dailyLimit, "Tagesmenge")
     check(plan { $0.dosedTodayMl = 19.0 }.state == .dosing, "Tagesmenge knapp erlaubt")
-    check(plan { $0.ec = 2.0; $0.dosesLastHour = 6; $0.dosedTodayMl = 99 }.state == .idle, "Grenzen sperren nicht, wenn nichts zu tun ist")
+    check(plan { $0.ec = 1.95; $0.dosesLastHour = 6; $0.dosedTodayMl = 99 }.state == .idle, "Grenzen sperren nicht, wenn nichts zu tun ist")
 
     // 2. Regelkreis im Mock
     func makeMock(offset: Double = 0.3, settings: AutoDosingSettings? = nil, guardRange: PhGuard? = MockAutoDosingPlaceholders.phGuard,
@@ -144,7 +165,7 @@ func run() async {
     let started = types.filter { $0 == "auto_dose_started" }.count
     check(started >= 3 && started == types.filter { $0 == "auto_dose_finished" }.count, "Ereignisse paarweise: \(started) Dosen")
     check(!types.contains("dosing_started") && !types.contains("dosing_finished"), "automatische Dosen erzeugen keine dosing_*-Ereignisse")
-    check(settled.autoDosing?.lastDoseUtc != nil && (settled.autoDosing?.dosedTodayMl ?? 0) == Double(started) + legacyState.actuators.dosing.dosedTodayMl, "last_dose_utc und dosed_today_ml (zählt auch die Dosis der Vorgeschichte)")
+    check(settled.autoDosing?.lastDoseUtc != nil && (settled.autoDosing?.dosedTodayMl ?? 0) == Double(started) * (placeholders.doseMl ?? 0) + legacyState.actuators.dosing.dosedTodayMl, "last_dose_utc und dosed_today_ml (zählt auch die Dosis der Vorgeschichte)")
     check((settled.autoDosing?.dosedTodayMl ?? 0) <= (placeholders.maxMlPerDay ?? 0), "Tagesmenge nie überschritten")
     // Takt: nie zwei Dosen enger als Mischzeit
     let log = (try! await mock.events(from: Date(timeIntervalSince1970: 0), to: Date(timeIntervalSince1970: 4_000_000_000), limit: 500))
@@ -193,14 +214,144 @@ func run() async {
     await blockedCase("kritischer Alarm", expected: .alarmActive) { await $0.setFault(.criticalAlarm, enabled: true) }
     await blockedCase("Stundenlimit", expected: .rateLimit) { await $0.setFault(.dosingLimitReached, enabled: true) }
     await blockedCase("Pumpe aus", expected: .pumpOff) { _ = try? await $0.control(ControlRequest(command: .circulationSet(.off))) }
+    await blockedCase("Füllstandssensor", expected: .sensorError) { await $0.setFault(.sensorError(.levelPct), enabled: true) }
+    await blockedCase("EC-Sonde ab", expected: .sensorError) { await $0.setFault(.ecNearZero, enabled: true) }
+    await blockedCase("EC über Messbereich", expected: .outOfRange) { await $0.setFault(.ecOverRange, enabled: true) }
+    await blockedCase("WLAN weg", expected: .wifiLost) { await $0.setFault(.wifiLost, enabled: true) }
     var daily = placeholders
-    daily.maxMlPerDay = legacyState.actuators.dosing.dosedTodayMl + 1
-    // Tagesmenge: bereits gegeben (Vorgeschichte) plus 1 ml; danach ist Schluss. Eigener Ablauf, weil die erste Dosis noch erlaubt ist.
+    daily.maxMlPerDay = legacyState.actuators.dosing.dosedTodayMl + 0.5
+    // Tagesmenge: bereits gegeben (Vorgeschichte) plus 0,5 ml; danach ist Schluss. Eigener Ablauf, weil die erste Dosis noch erlaubt ist.
     let (m4, c4, _) = await makeMock(offset: 0.5, settings: daily)
     await advance(m4, c4, seconds: 600)
     let d4 = try! await m4.state()
-    check(d4.autoDosing?.state == .blocked && d4.autoDosing?.reason == .dailyLimit, "Tagesmenge: nach 1 ml gesperrt")
+    check(d4.autoDosing?.state == .blocked && d4.autoDosing?.reason == .dailyLimit, "Tagesmenge: nach 0,5 ml gesperrt")
     acheck(await eventTypes(m4).filter { $0 == "auto_dose_started" }.count == 1, "Tagesmenge: genau eine Dosis")
+
+    // 2f. API v1.5 im Mock
+    func plainMock(_ start: Date) -> (MockDeviceClient, TestClock) {
+        let c = TestClock(start)
+        return (MockDeviceClient(clock: { c.read() }, latency: .zero, timeoutDelay: .milliseconds(10), liveInterval: .seconds(60)), c)
+    }
+    func events(_ m: MockDeviceClient, since: Date) async -> [DeviceEvent] {
+        ((try? await m.events(from: since, to: Date(timeIntervalSince1970: 4_000_000_000), limit: 500)) ?? []).reversed()
+    }
+    func code(_ m: MockDeviceClient, _ r: ControlRequest) async -> String? {
+        do { _ = try await m.control(r); return nil } catch let DeviceError.api(_, body) { return body.error.code } catch { return "?" }
+    }
+    /// Vorlage „Normal“: 06:00 bis 21:00, 15 min an, 75 min aus. Um 08:00 steht die Pumpe.
+    func setNormal(_ m: MockDeviceClient) async {
+        var p = SettingsPatch(settingsRev: try! await m.settings().settingsRev)
+        let row = CirculationSchedule(id: "c1", enabled: true, days: Weekday.week, startLocal: "06:00", endLocal: "21:00", cycle: CirculationCycle(onS: 900, offS: 4500))
+        p.set(["schedules", "circulation"], to: .array([try! JSONValue(encoding: row)]))
+        _ = try! await m.updateSettings(p)
+    }
+    func number(_ e: DeviceEvent?, _ key: String) -> Double? {
+        if case .number(let v)? = e?.data[key] { return v }
+        return nil
+    }
+    // 24 h am Mittwoch, 16.12.2026 (Dosierzeile d1: Mo, Mi, Fr um 08:00)
+    let wednesday = at(0, 0).addingTimeInterval(2 * 86_400)
+    let (day, dayClock) = plainMock(wednesday)
+    await setNormal(day)
+    await day.setAutoDosing(placeholders)
+    var pumpOffBlocks = 0, dosingPump = 0, planned: [Date] = []
+    for _ in 0..<2880 {
+        let s = try! await day.state()
+        if s.autoDosing?.reason == .pumpOff { pumpOffBlocks += 1 }
+        if s.actuators.circulation.reason == .dosing { dosingPump += 1; check(s.actuators.circulation.on, "reason dosing: Pumpe läuft") }
+        if s.actuators.dosing.state == .running { check(s.actuators.circulation.on, "Dosis nur bei laufender Pumpe") }
+        dayClock.advance(30)
+    }
+    let dayEvents = await events(day, since: wednesday)
+    planned = dayEvents.filter { $0.type == "dosing_started" && $0.data["source"]?.string == "schedule" }.map(\.tUtc)
+    check(pumpOffBlocks == 0, "24 h „Normal“: nie pump_off gesperrt (\(pumpOffBlocks))")
+    check(planned == [wednesday.addingTimeInterval(8 * 3600)], "24 h „Normal“: geplante Dosis genau einmal um 08:00 (\(planned))")
+    let plannedEnd = dayEvents.first { $0.type == "dosing_finished" }
+    check(number(plannedEnd, "dosed_ml") == 2 && plannedEnd?.data["aborted"] == .bool(false), "geplante Dosis vollständig")
+    check(dosingPump > 0, "Dosis in der Zykluspause schaltet die Pumpe ein (reason dosing)")
+    check(!dayEvents.contains { $0.type == "alarm_raised" && $0.data["code"]?.string == "dosing_limit_reached" }, "kein Alarm Mengengrenze")
+    check(Set(dayEvents.map(\.id)).count == dayEvents.count, "Ereignisse mit eindeutiger Kennung")
+
+    // Abgelehnte geplante Dosis nennt den echten Grund und wird nicht nachgeholt
+    for (fault, expected) in [(MockFault.tankEmpty, "tank_empty"), (.sensorError(.levelPct), "sensor_error"), (.wifiLost, "wifi_lost")] {
+        let (m, c) = plainMock(wednesday.addingTimeInterval(8 * 3600 - 60))
+        await m.setFault(fault, enabled: true)
+        await advance(m, c, seconds: 80)
+        await m.clearFaults()
+        await advance(m, c, seconds: 300)
+        let done = await events(m, since: wednesday).filter { $0.type == "dosing_finished" }
+        check(done.count == 1 && number(done[0], "dosed_ml") == 0 && done[0].data["reason"]?.string == expected, "geplante Dosis abgelehnt: \(expected)")
+    }
+
+    // Mischzeit nach einer Dosis von Hand
+    let (hand, handClock, _) = await makeMock(offset: 0.02)
+    acheck(await code(hand, ControlRequest(command: .dosingStart(volumeMl: 0.1))) == nil, "Dosis von Hand angenommen")
+    await advance(hand, handClock, seconds: 60)
+    acheck(try! await hand.state().autoDosing?.state == .waitingMix, "Mischzeit gilt auch nach einer Dosis von Hand")
+
+    // Sicherheitsmodus
+    let (fs, fsClock) = plainMock(at(10, 0))
+    _ = try! await fs.state()
+    await fs.setFault(.criticalAlarm, enabled: true)
+    let fsState = try! await fs.state()
+    check(fsState.actuators.circulation.mode == .failsafe && fsState.actuators.circulation.reason == .failsafe && !fsState.timeValid, "Sicherheitsmodus: mode failsafe, Uhrzeit ungültig")
+    check(Set(fsState.alarms.map(\.code)).isSuperset(of: ["failsafe_active", "time_not_set"]), "Sicherheitsmodus: beide Alarme")
+    acheck(await code(fs, ControlRequest(command: .dosingStart(volumeMl: 1))) == "time_not_set", "ohne Uhrzeit keine Dosis")
+    var onSteps = 0
+    for _ in 0..<540 { if try! await fs.state().actuators.circulation.on { onSteps += 1 }; fsClock.advance(10) }
+    check(onSteps == 90, "Notrhythmus: 900 s je 5400 s (\(onSteps * 10) s)")
+    await fs.clearFaults()
+    acheck(try! await fs.state().actuators.circulation.mode == .auto, "Sicherheitsmodus endet")
+    let fsTypes = await eventTypes(fs)
+    check(fsTypes.contains("failsafe_entered") && fsTypes.contains("failsafe_left"), "Ereignisse failsafe_entered/left")
+
+    // Pause von Hand
+    let (pause, pauseClock) = plainMock(at(10, 0))
+    let ack = try! await pause.control(ControlRequest(command: .circulationSet(.off), durationS: 1800))
+    check(ack.circulation == CirculationAck(on: false, mode: .off, remainingS: 1800), "Pause mit Restdauer")
+    acheck(await code(pause, ControlRequest(command: .dosingStart(volumeMl: 1))) == "circulation_off", "Pause von Hand sperrt die Dosis")
+    pauseClock.advance(1790)
+    acheck(try! await pause.state().actuators.circulation.remainingS == 10, "Restdauer läuft herunter")
+    pauseClock.advance(10)
+    let resumed = try! await pause.state().actuators.circulation
+    check(resumed.mode == .auto && resumed.on && resumed.remainingS == nil, "Pause endet von selbst")
+    acheck(try! await pause.control(ControlRequest(command: .circulationSet(.off))).circulation?.remainingS == 3600, "Pause ohne Angabe: 1 h")
+    acheck(await code(pause, ControlRequest(command: .circulationSet(.off), durationS: 14_401)) == "validation_failed", "Pause über 4 h: 422")
+
+    // Abbruch und unklarer Füllstand
+    let (ab, abClock) = plainMock(at(10, 0))
+    _ = try! await ab.control(ControlRequest(command: .dosingStart(volumeMl: 5)))
+    abClock.advance(3)
+    await ab.setFault(.sensorError(.levelPct), enabled: true)
+    let abState = try! await ab.state()
+    check(!abState.actuators.circulation.on && abState.actuators.circulation.reason == .dryRunProtection, "Füllstand unklar: Pumpe aus")
+    check(abState.alarms.contains { $0.code == "sensor_error:level_pct" && $0.severity == .critical } && !abState.alarms.contains { $0.code == "level_empty" }, "Füllstand unklar: kritischer Sensorfehler, nicht Tank leer")
+    let aborted = await events(ab, since: at(10, 0)).last { $0.type == "dosing_finished" }
+    check(aborted?.data["reason"]?.string == "sensor_error" && (number(aborted, "dosed_ml") ?? 0) > 1, "laufende Dosis bricht mit Grund ab")
+
+    // Tages- und Laufzeitgrenze, EC-Grenze
+    let (lim, limClock) = plainMock(at(10, 0))
+    var refused: String?
+    for _ in 0..<20 where refused == nil {
+        refused = await code(lim, ControlRequest(command: .dosingStart(volumeMl: 5)))
+        limClock.advance(1300)
+    }
+    let limToday = try! await lim.state().actuators.dosing.dosedTodayMl
+    check(refused == "dosing_limit_reached" && limToday == 57, "harte Tagesmenge 60 ml hält (\(limToday))")
+    let limits = try! await lim.settings()
+    check(limits.thresholds[.ecMsCm]?.max == 1.8 && (placeholders.targetEcMsCm ?? 9) < 1.8, "EC-Ziel unter der Grenze 1,8")
+    var slow = SettingsPatch(settingsRev: limits.settingsRev)
+    slow.set(["dosing", "steps_per_ml"], to: .number(1000))
+    let slowMock = plainMock(at(10, 0)).0
+    _ = try! await slowMock.updateSettings(slow)
+    acheck(await code(slowMock, ControlRequest(command: .dosingStart(volumeMl: 2))) == "volume_out_of_range", "Laufzeit über max_run_s abgelehnt")
+
+    // PIN-Sperre endet
+    let (pin, pinClock) = plainMock(at(10, 0))
+    for _ in 0..<5 { _ = try? await pin.pair(pin: "000000", clientName: "Test") }
+    acheck((try? await pin.pair(pin: "483920", clientName: "Test")) == nil, "PIN gesperrt")
+    pinClock.advance(31)
+    acheck((try? await pin.pair(pin: "483920", clientName: "Test")) != nil, "PIN-Sperre endet nach retry_after_s")
 
     // 2e. Validierung (422)
     func rejected(_ path: [String], _ value: JSONValue) async -> Bool {
@@ -232,7 +383,7 @@ func run() async {
     }
     check(text(state(.blocked, nil))?.title == "Düngen pausiert, weil das Gerät eine Pause eingelegt hat", "Sperre ohne Grund: allgemeine Pause")
     check(text(state(.blocked, .tankEmpty))?.detail == "Fülle Wasser nach." && text(state(.blocked, .tankEmpty))?.level == .action, "Tank leer: Handlung")
-    check(text(state(.blocked, .dailyLimit))?.level == .notice && text(state(.blocked, .dailyLimit))?.detail == "Morgen geht es weiter.", "Tagesmenge: nur Hinweis")
+    check(text(state(.blocked, .dailyLimit))?.level == .settling && text(state(.blocked, .dailyLimit))?.detail == "Morgen geht es weiter.", "Tagesmenge: regelt sich selbst")
     check(AutoDosingRules.lastDoseText(state(.idle, last: at(9, 59, 40)), now: now, timeZone: berlin) == "Zuletzt gedüngt: gerade eben", "zuletzt: gerade eben")
     check(AutoDosingRules.lastDoseText(state(.idle, last: at(9, 48)), now: now, timeZone: berlin) == "Zuletzt gedüngt: vor 12 Minuten", "zuletzt: vor 12 Minuten")
     check(AutoDosingRules.lastDoseText(state(.idle, last: at(6, 5)), now: now, timeZone: berlin) == "Zuletzt gedüngt: heute um 6:05 Uhr", "zuletzt: heute um")

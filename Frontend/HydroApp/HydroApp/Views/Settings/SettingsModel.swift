@@ -8,7 +8,7 @@ struct SettingsConflict: Equatable {
     /// Meine noch nicht gesicherten Änderungen.
     var changes: [SettingsChange]
 
-    var summary: String { changes.map(SettingsRules.summary).joined(separator: ", ") }
+    func summary(developer: Bool) -> String { changes.map { SettingsRules.summary($0, developer: developer) }.joined(separator: ", ") }
 }
 
 /// Bearbeitungszustand der Einstellungen: Basisstand (letzter bestätigter Gerätestand) und Entwurf.
@@ -28,6 +28,10 @@ final class SettingsModel {
     private(set) var conflict: SettingsConflict?
     /// Das Gerät hat die Einstellungen geändert, während ein Entwurf offen ist (Abgleich folgt beim Sichern).
     private(set) var deviceChangedMeanwhile = false
+    /// Felder, deren Text gerade keine Zahl ist: solange nicht sichern.
+    private(set) var invalidInputs: Set<String> = []
+    /// Zählt jedes Verwerfen oder Ersetzen des Entwurfs; Textfelder lesen ihren Wert dann neu ein.
+    private(set) var resetCount = 0
 
     init(app: AppState) {
         self.app = app
@@ -44,7 +48,16 @@ final class SettingsModel {
 
     var issues: [SettingsIssue] { draft.map(SettingsRules.issues(in:)) ?? [] }
 
-    var canSave: Bool { hasChanges && issues.isEmpty && !isSaving && conflict == nil }
+    var canSave: Bool { hasChanges && issues.isEmpty && invalidInputs.isEmpty && !isSaving && conflict == nil }
+
+    func setInvalidInput(_ key: String, _ invalid: Bool) {
+        if invalid { invalidInputs.insert(key) } else { invalidInputs.remove(key) }
+    }
+
+    private func resetInputs() {
+        invalidInputs = []
+        resetCount += 1
+    }
 
     func dismissFeedback() { feedback = nil }
 
@@ -61,6 +74,7 @@ final class SettingsModel {
             conflict = nil
             feedback = nil
             deviceChangedMeanwhile = false
+            resetInputs()
         }
         guard let latest = app.settings else { return }
         if base == nil || !hasChanges {
@@ -80,11 +94,13 @@ final class SettingsModel {
         deviceChangedMeanwhile = false
         conflict = nil
         feedback = nil
+        resetInputs()
     }
 
     // MARK: Sichern
 
-    func save() async {
+    /// `developer`: Fehlertexte nennen auch das technische Feld.
+    func save(developer: Bool = false) async {
         syncFromApp()   // nie den Entwurf eines früheren Geräts senden
         guard let base, canSave else { return }
         let device = epoch
@@ -93,29 +109,34 @@ final class SettingsModel {
         defer { isSaving = false }
 
         let pending = changes
+        let sent = draft
         do {
             let patch = try SettingsRules.patch(pending, settingsRev: base.settingsRev)
             let saved = try await app.client.updateSettings(patch)
+            AppLog.note(.control, "Einstellungen gesichert")
             guard device == app.deviceEpoch else { return }
-            finishSaving(with: saved)
+            finishSaving(with: saved, sent: sent)
         } catch {
+            AppLog.problem(.control, "Einstellungen nicht gesichert", error)
             guard device == app.deviceEpoch else { return }
-            if let error = error as? DeviceError { await handle(error, pending: pending); return }
+            if let error = error as? DeviceError { await handle(error, pending: pending, developer: developer); return }
             feedback = ControlFeedback(kind: .failure, text: DeviceError.transport(error.localizedDescription).germanMessage)
         }
     }
 
-    private func finishSaving(with saved: DeviceSettings) {
+    /// Was während der Anfrage (bis 8 s) weiter geändert wurde, bleibt als ungesichert stehen.
+    private func finishSaving(with saved: DeviceSettings, sent: DeviceSettings?) {
+        let later = if let sent, let draft { SettingsRules.changes(from: sent, to: draft) } else { [SettingsChange]() }
         app.adoptSettings(saved)
         base = saved
-        draft = saved
+        draft = SettingsRules.apply(later, to: saved)
         deviceChangedMeanwhile = false
         feedback = ControlFeedback(kind: .success, text: "Einstellungen gesichert.")
     }
 
-    private func handle(_ error: DeviceError, pending: [SettingsChange]) async {
+    private func handle(_ error: DeviceError, pending: [SettingsChange], developer: Bool) async {
         guard error.code == "rev_conflict" else {
-            feedback = ControlFeedback(kind: .failure, text: SettingsRules.message(for: error))
+            feedback = ControlFeedback(kind: .failure, text: SettingsRules.message(for: error, developer: developer))
             return
         }
         // Gerätestand aus dem Fehlerbody, sonst per GET nachladen.
@@ -149,6 +170,7 @@ final class SettingsModel {
         draft = conflict.device
         self.conflict = nil
         deviceChangedMeanwhile = false
+        resetInputs()
         feedback = ControlFeedback(kind: .success, text: "Gerätestand übernommen. Deine Änderungen wurden verworfen.")
     }
 

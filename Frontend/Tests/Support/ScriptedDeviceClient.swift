@@ -38,6 +38,15 @@ final class ScriptedDeviceClient: DeviceClient {
     var editSettings: (inout DeviceSettings) -> Void = { _ in }
     /// Zusätzliche Ereignisse in `GET /events`, z. B. was während einer Unterbrechung geschah.
     var extraEvents: [DeviceEvent] = []
+    /// Eigener Ereignisspeicher statt dem des Grundgeräts, abgefragt wie im Vertrag: Zeitraum, neueste zuerst, `limit`.
+    var eventLog: [DeviceEvent]?
+    /// `limit` je Abfrage, in Reihenfolge.
+    private(set) var eventLimits: [Int] = []
+
+    /// Verlaufsabfragen in Reihenfolge und wie viele höchstens gleichzeitig offen waren.
+    private(set) var historyRequests: [(from: Date, to: Date, fields: [Metric])] = []
+    private(set) var maxOpenHistory = 0
+    private var openHistory = 0
 
     private var held: [Call: [CheckedContinuation<Step, Never>]] = [:]
     private var live: [AsyncStream<LiveUpdate>.Continuation] = []
@@ -55,7 +64,7 @@ final class ScriptedDeviceClient: DeviceClient {
 
     func sendLive(_ update: LiveUpdate) { live.forEach { $0.yield(update) } }
 
-    private func run<T>(_ call: Call, _ body: () async throws -> T) async throws -> T {
+    private func run<T>(_ call: Call, _ body: @MainActor () async throws -> T) async throws -> T {
         calls.append(call)
         var step = always[call] ?? .answer
         if var steps = script[call], !steps.isEmpty { step = steps.removeFirst(); script[call] = steps }
@@ -70,30 +79,39 @@ final class ScriptedDeviceClient: DeviceClient {
     }
 
     // MARK: DeviceClient
+    // `@MainActor` ausdrücklich: Mit den Einstellungen der App gelten Methoden eines `nonisolated` Protokolls sonst als `nonisolated`.
 
-    func info() async throws -> DeviceInfo {
+    @MainActor func info() async throws -> DeviceInfo {
         try await run(.info) { var info = try await base.info(); editInfo(&info); return info }
     }
-    func pair(pin: String, clientName: String) async throws -> PairResponse {
+    @MainActor func pair(pin: String, clientName: String) async throws -> PairResponse {
         try await run(.pair) { try await base.pair(pin: pin, clientName: clientName) }
     }
-    func unpair() async throws { try await run(.unpair) { try await base.unpair() } }
-    func state() async throws -> DeviceState {
+    @MainActor func unpair() async throws { try await run(.unpair) { try await base.unpair() } }
+    @MainActor func state() async throws -> DeviceState {
         try await run(.state) { var state = try await base.state(); editState(&state); return state }
     }
-    func history(from: Date, to: Date, resolution: Int?, fields: [Metric]?) async throws -> HistoryResponse {
-        try await run(.history) { try await base.history(from: from, to: to, resolution: resolution, fields: fields) }
+    @MainActor func history(from: Date, to: Date, resolution: Int?, fields: [Metric]?) async throws -> HistoryResponse {
+        historyRequests.append((from, to, fields ?? []))
+        openHistory += 1
+        maxOpenHistory = max(maxOpenHistory, openHistory)
+        defer { openHistory -= 1 }
+        return try await run(.history) { try await base.history(from: from, to: to, resolution: resolution, fields: fields) }
     }
-    func events(from: Date, to: Date, limit: Int) async throws -> [DeviceEvent] {
-        try await run(.events) { extraEvents + (try await base.events(from: from, to: to, limit: limit)) }
+    @MainActor func events(from: Date, to: Date, limit: Int) async throws -> [DeviceEvent] {
+        eventLimits.append(limit)
+        return try await run(.events) {
+            guard let eventLog else { return extraEvents + (try await base.events(from: from, to: to, limit: limit)) }
+            return Array(eventLog.filter { $0.tUtc >= from && $0.tUtc <= to }.sorted { $0.tUtc > $1.tUtc }.prefix(min(limit, 500)))
+        }
     }
-    func settings() async throws -> DeviceSettings {
+    @MainActor func settings() async throws -> DeviceSettings {
         try await run(.settings) { var settings = try await base.settings(); editSettings(&settings); return settings }
     }
-    func updateSettings(_ patch: SettingsPatch) async throws -> DeviceSettings {
+    @MainActor func updateSettings(_ patch: SettingsPatch) async throws -> DeviceSettings {
         try await run(.updateSettings) { var saved = try await base.updateSettings(patch); editSettings(&saved); return saved }
     }
-    func control(_ request: ControlRequest) async throws -> ControlResponse {
+    @MainActor func control(_ request: ControlRequest) async throws -> ControlResponse {
         try await run(.control) { executed.append(request); return try await base.control(request) }
     }
 

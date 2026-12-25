@@ -121,8 +121,10 @@ nonisolated struct CirculationSchedule: Codable, Sendable, Equatable, Identifiab
     var endLocal: String
     /// Optional (additiv seit API v1.1): Intervall innerhalb des Fensters. `nil` = Dauerbetrieb im Fenster.
     var cycle: CirculationCycle? = nil
+    /// Felder neuerer Geräte, die diese App nicht kennt: unverändert mitsenden (die Liste wird komplett ersetzt).
+    var unknown: [String: JSONValue] = [:]
 
-    enum CodingKeys: String, CodingKey {
+    enum CodingKeys: String, CodingKey, CaseIterable {
         case id, enabled, days, cycle
         case startLocal = "start_local"
         case endLocal = "end_local"
@@ -133,8 +135,9 @@ nonisolated struct CirculationSchedule: Codable, Sendable, Equatable, Identifiab
 nonisolated struct CirculationCycle: Codable, Sendable, Equatable {
     var onS: Int
     var offS: Int
+    var unknown: [String: JSONValue] = [:]
 
-    enum CodingKeys: String, CodingKey {
+    enum CodingKeys: String, CodingKey, CaseIterable {
         case onS = "on_s"
         case offS = "off_s"
     }
@@ -146,11 +149,95 @@ nonisolated struct DosingSchedule: Codable, Sendable, Equatable, Identifiable {
     var days: [Weekday]
     var timeLocal: String
     var volumeMl: Double
+    var unknown: [String: JSONValue] = [:]
 
-    enum CodingKeys: String, CodingKey {
+    enum CodingKeys: String, CodingKey, CaseIterable {
         case id, enabled, days
         case timeLocal = "time_local"
         case volumeMl = "volume_ml"
+    }
+}
+
+// Eigenes Lesen und Schreiben, damit unbekannte Felder erhalten bleiben (in Erweiterungen, der Memberwise-Init bleibt).
+
+nonisolated extension CirculationSchedule {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        enabled = try c.decode(Bool.self, forKey: .enabled)
+        days = try c.decode([Weekday].self, forKey: .days)
+        startLocal = try c.decode(String.self, forKey: .startLocal)
+        endLocal = try c.decode(String.self, forKey: .endLocal)
+        cycle = try c.decodeIfPresent(CirculationCycle.self, forKey: .cycle)
+        unknown = try decoder.unknownFields(besides: CodingKeys.self)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        try encoder.encodeUnknownFields(unknown)
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(enabled, forKey: .enabled)
+        try c.encode(days, forKey: .days)
+        try c.encode(startLocal, forKey: .startLocal)
+        try c.encode(endLocal, forKey: .endLocal)
+        try c.encodeIfPresent(cycle, forKey: .cycle)
+    }
+}
+
+nonisolated extension CirculationCycle {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        onS = try c.decode(Int.self, forKey: .onS)
+        offS = try c.decode(Int.self, forKey: .offS)
+        unknown = try decoder.unknownFields(besides: CodingKeys.self)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        try encoder.encodeUnknownFields(unknown)
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(onS, forKey: .onS)
+        try c.encode(offS, forKey: .offS)
+    }
+}
+
+nonisolated extension DosingSchedule {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        enabled = try c.decode(Bool.self, forKey: .enabled)
+        days = try c.decode([Weekday].self, forKey: .days)
+        timeLocal = try c.decode(String.self, forKey: .timeLocal)
+        volumeMl = try c.decode(Double.self, forKey: .volumeMl)
+        unknown = try decoder.unknownFields(besides: CodingKeys.self)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        try encoder.encodeUnknownFields(unknown)
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(enabled, forKey: .enabled)
+        try c.encode(days, forKey: .days)
+        try c.encode(timeLocal, forKey: .timeLocal)
+        try c.encode(volumeMl, forKey: .volumeMl)
+    }
+}
+
+private nonisolated extension Decoder {
+    func unknownFields<K: CodingKey & CaseIterable>(besides _: K.Type) throws -> [String: JSONValue] {
+        let known = Set(K.allCases.map(\.stringValue))
+        let c = try container(keyedBy: DynamicKey.self)
+        var result: [String: JSONValue] = [:]
+        for key in c.allKeys where !known.contains(key.stringValue) {
+            result[key.stringValue] = try c.decode(JSONValue.self, forKey: key)
+        }
+        return result
+    }
+}
+
+private nonisolated extension Encoder {
+    func encodeUnknownFields(_ fields: [String: JSONValue]) throws {
+        var c = container(keyedBy: DynamicKey.self)
+        for (key, value) in fields { try c.encode(value, forKey: DynamicKey(key)) }
     }
 }
 

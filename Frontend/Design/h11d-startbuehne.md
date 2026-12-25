@@ -1,5 +1,7 @@
 # H11d – Startbühne (Entwurf von Noah freigegeben, 2026-12-15)
 
+> **Überholt durch C54 (2026-12-23):** Kärtchen, Dekor und Himmelsfarben gelten nicht mehr, siehe `c54-skizzen.html` (Richtung A). Pflanze und Topf gelten weiter.
+
 **Referenz zum Ansehen:** `h11d-startbuehne-skizze.html` (im Browser öffnen: 4 Zustände × hell/dunkel). Noah über diese Richtung: „wirklich schön“. Die Skizze ist die **Vorlage** für den Bau, kein Pixelmaß; im Bau wird sie als SwiftUI-Zeichnung nachgebaut (`Path`/`Canvas`, keine Bilder, keine Pakete).
 
 ## Was Noah entschieden hat

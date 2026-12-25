@@ -71,7 +71,7 @@ Menge = Förderrate × Laufzeit. **1 Schritt = 10 ms** (Entscheidung 1). Anlauf,
 |---|---|---|
 | EC | Seeed Grove TDS | 0-1000 ppm = ca. 0-2,0 mS/cm. EC in mS/cm = (133,42·U³ − 255,86·U² + 857,39·U) / 1000, U in Volt [H]. `analogReadMilliVolts()` nutzen, Temperatur kompensieren, mit 1,413 mS/cm prüfen |
 | Wassertemperatur | DS18B20 (fehlt) | nötig für die EC-Kompensation |
-| Luft | BME280 (vorhanden) | Echtheit per Chip-ID: Register 0xD0 = 0x60 ist BME280, 0x58 ist BMP280 ohne Feuchte. Einbauort außerhalb der Box |
+| Luft | BME280 (fehlt, Ersatz offen) | Das vorhandene Modul ist laut Chip-ID (Register 0xD0 = 0x58, geprüft 2026-12-23) ein BMP280 ohne Feuchte; ein BME280 meldet 0x60. Einbauort außerhalb der Box |
 | Licht | BH1750 (optional) | misst Helligkeit, keine Pflanzenleistung |
 | Füllstand | Schwimmer WLSW1 | nur „OK“ oder „leer“ |
 | pH | Modell und Bestellstand offen (Entscheidung 35) | bis zum Einbau `null`, Handmessung |
@@ -91,4 +91,4 @@ CAD nur in 3D Builds. Lastenheft `CAD-V2.md`, Schnittstellenmaße `CAD-BAUTEILE.
 
 ## 9. Teile und Bestand
 
-Vollständig in `Stueckliste.csv`. **Da:** ESP32, Pumpe FIT0800 mit 1 m Schlauch, TDS-Sensor, Schwimmer WLSW1, 2 × 1N4001, Elecrow-Schlauch 5 m, microSD-Modul (geliefert 2026-12-21), BME280 und Widerstände (zuhause, Werte ungeprüft). **Gedruckt:** Tank, Modul(e), Netztöpfe, 2 Deckel, Aufsatz, Wasserverteiler. Alles andere fehlt oder ist ungeklärt.
+Vollständig in `Stueckliste.csv`. **Da:** ESP32, Pumpe FIT0800 mit 1 m Schlauch, TDS-Sensor, Schwimmer WLSW1, 2 × 1N4001, Elecrow-Schlauch 5 m, microSD-Modul (geliefert 2026-12-21), BMP280-Modul (kein BME280, keine Feuchte) und Widerstände (zuhause, Werte ungeprüft). **Gedruckt:** Tank, Modul(e), Netztöpfe, 2 Deckel, Aufsatz, Wasserverteiler. Alles andere fehlt oder ist ungeklärt.

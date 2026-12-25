@@ -32,6 +32,18 @@ nonisolated struct TileAssessment: Sendable, Equatable {
         let text = detail ?? "in Ordnung"
         return isCurrent || level == .unavailable ? text : "zuletzt \(text)"
     }
+    /// Für VoiceOver: Dringlichkeit und Grund („Warnung, unter Grenzwert 20 %“).
+    var spokenState: String {
+        let word = switch level {
+        case .normal: "in Ordnung"
+        case .warning: "Warnung"
+        case .critical: "kritisch"
+        case .unavailable: "nicht verfügbar"
+        }
+        // Ohne Wert steht der Grund schon an dessen Stelle.
+        let reason = level == .unavailable ? nil : detail
+        return (isCurrent ? "" : "zuletzt ") + word + (reason.map { ", \($0)" } ?? "")
+    }
 }
 
 /// Deutsche Zahlenformate je Messgröße.
@@ -142,7 +154,7 @@ nonisolated enum AlarmText {
         case "dosing_limit_reached": return "Dosierlimit erreicht"
         case "sd_error": return "SD-Karte fehlerhaft"
         case "time_not_set": return "Uhrzeit nicht gesetzt"
-        case "failsafe_active": return "Sicherheitsmodus aktiv"
+        case "failsafe_active": return "Notprogramm läuft"
         default: return "Warnung des Geräts (\(code))"
         }
     }

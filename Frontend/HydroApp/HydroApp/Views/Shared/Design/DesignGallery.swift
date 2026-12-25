@@ -23,11 +23,11 @@ struct DesignGallery: View {
                         StatusBadge(.neutral, "Kein Wert")
                     }
                 }
-                BigButton("Pumpe einschalten", systemImage: "drop.fill", style: .water) {}
-                BigButton("Dünger geben", systemImage: "leaf.fill") {}
-                BigButton("Alles stoppen", systemImage: "stop.fill", style: .alert) {}
-                BigButton("Später", style: .secondary) {}
-                swatches([("Grün", HydroColors.green), ("Wasser", HydroColors.water), ("Erde", HydroColors.earth),
+                Button("Weiter gießen", systemImage: "play.fill") {}.buttonStyle(PillButtonStyle())
+                Button("Werte ansehen") {}.buttonStyle(PillButtonStyle(kind: .secondary))
+                Button("Düngen") {}.buttonStyle(PillButtonStyle(kind: .soft))
+                Button("Lauf abbrechen", systemImage: "stop.fill") {}.buttonStyle(PillButtonStyle(kind: .alert))
+                swatches([("Marke", HydroColors.brand), ("Gut", HydroColors.green), ("Wasser", HydroColors.water), ("Erde", HydroColors.earth),
                           ("Sonne", HydroColors.sun), ("Alarm", HydroColors.alert)])
                 herbsPreview
             }
@@ -42,9 +42,9 @@ struct DesignGallery: View {
         VStack(spacing: 12) {
             VStack(spacing: 20) {
                 HerbsLogo(size: 64)
-                HerbsWordmark(tagline: "Konfiguriere hier dein persönliches Gewächshaus")
+                HerbsWordmark(tagline: WelcomeRules.tagline)
                 Text("Willkommen bei Herbs").font(.herbsTitle).foregroundStyle(HerbsColors.cream)
-                HerbsButton(title: "Einrichten") {}
+                Button("Einrichten") {}.buttonStyle(PillButtonStyle(kind: .cream))
             }
             .padding(24).padding(.bottom, 80)
             .frame(maxWidth: .infinity)

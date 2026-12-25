@@ -1,6 +1,7 @@
-import SwiftUI
+import Foundation
 
-/// Hauptbereiche der App: Tabs auf dem iPhone, Sidebar auf dem Mac.
+/// Hauptbereiche der App: Tabs auf dem iPhone, Sidebar auf dem Mac. Die Ansichten dazu stehen in `ContentView`,
+/// damit die Zuordnung ohne UI testbar bleibt.
 enum AppSection: String, CaseIterable, Identifiable, Hashable {
     case home, care, simpleHistory, messages, dashboard, history, control, events, settings
 
@@ -30,12 +31,13 @@ enum AppSection: String, CaseIterable, Identifiable, Hashable {
         }
     }
 
+    /// Umriss; die gefüllte Fassung für den gewählten Tab setzt `ContentView`.
     var systemImage: String {
         switch self {
-        case .home: "leaf.fill"
-        case .care: "heart.fill"
+        case .home: "leaf"
+        case .care: "heart"
         case .simpleHistory: "chart.xyaxis.line"
-        case .messages: "bell.fill"
+        case .messages: "bell"
         case .dashboard: "gauge.with.dots.needle.bottom.50percent"
         case .history: "chart.xyaxis.line"
         case .control: "slider.horizontal.3"
@@ -43,19 +45,27 @@ enum AppSection: String, CaseIterable, Identifiable, Hashable {
         case .settings: "gearshape"
         }
     }
+}
 
-    @ViewBuilder
-    var destination: some View {
-        switch self {
-        case .home: HomeView()
-        case .care: CareView()
-        case .simpleHistory: SimpleHistoryView()
-        case .messages: MessagesView()
-        case .dashboard: DashboardView()
-        case .history: HistoryView()
-        case .control: ControlView()
-        case .events: EventsView()
-        case .settings: SettingsView()
+extension AppSection {
+    /// `section`, falls der Modus diesen Bereich hat, sonst sein erster. So bleibt nie ein leerer Tab stehen.
+    static func valid(_ section: AppSection, for mode: AppMode) -> AppSection {
+        let allowed = sections(for: mode)
+        return allowed.contains(section) ? section : allowed[0]
+    }
+}
+
+extension MessageDestination {
+    /// Tab, zu dem eine Meldung oder Mitteilung beim Antippen führt; es gibt ihn im jeweiligen Modus immer.
+    func section(for mode: AppMode) -> AppSection {
+        switch (self, mode) {
+        case (.home, .standard): .home
+        case (.care, .standard): .care
+        case (.history, .standard): .simpleHistory
+        // Das Dashboard zeigt Alarme, Füllstand und beide Pumpen.
+        case (.home, .developer), (.care, .developer): .dashboard
+        case (.history, .developer): .history
+        case (.settings, _): .settings
         }
     }
 }

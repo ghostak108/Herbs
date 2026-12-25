@@ -13,4 +13,9 @@ nonisolated enum DataStatus: Sendable, Equatable, CaseIterable {
     case faulty
     /// Keine Verbindung.
     case offline
+
+    /// Darf man Pumpe und Zeitplan bedienen? Das kurze Nachladen nach der Rückkehr zählt mit, sonst flackerten die Knöpfe (C63).
+    var allowsSwitching: Bool { self == .current || self == .updating }
+    /// Dosieren nur mit frischem Stand. „Stoppen“ fragt diese Regel nie: Anhalten muss immer gehen.
+    var allowsDosing: Bool { self == .current }
 }

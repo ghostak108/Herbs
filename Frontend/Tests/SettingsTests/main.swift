@@ -131,6 +131,7 @@ func run() async {
     model.draft?.deviceName = "Hydro Bad"
     await model.save()
     check(model.conflict != nil && model.feedback == nil, "Konflikt erkannt")
+    check(SettingsRules.summary(.threshold(.ecMsCm, min: .unchanged, max: .unchanged), developer: false) == "Grenzen Nährstoffe", "Konflikt nennt den Namen der Seite")
     check(model.conflict?.device.settingsRev == 9, "Konflikt: Gerät hat Revision 9 (aus settings neben error)")
     check(app.settings?.settingsRev == 9, "AppState zeigt schon den Gerätestand")
     check(!model.canSave, "Sichern gesperrt, bis der Konflikt gelöst ist")
@@ -159,7 +160,9 @@ func run() async {
         _ = try await mock.updateSettings(tooMuch)
         check(false, "422 erwartet")
     } catch let error as DeviceError {
-        check(error.code == "validation_failed" && SettingsRules.message(for: error).contains("dosing.max_per_hour_ml"), "422 mit Feld: \(SettingsRules.message(for: error))")
+        let technical = SettingsRules.message(for: error, developer: true), plain = SettingsRules.message(for: error, developer: false)
+        check(error.code == "validation_failed" && technical.contains("dosing.max_per_hour_ml"), "422 mit Feld: \(technical)")
+        check(!plain.contains("dosing") && plain == error.germanMessage, "422 im Standardmodus ohne Feldnamen: \(plain)")
     } catch { check(false, "unerwarteter Fehler") }
 
     // 10. Kalibrierung
@@ -206,6 +209,9 @@ func run() async {
     check(wiz.stepNumber == 1, "Assistent beginnt bei Schritt 1")
     wiz.next(); wiz.next(); wiz.next()
     check(wiz.stepNumber == 3, "Schritt 3 = Testlauf bereit, nicht weiter")
+    // C55: „Weiter“ und „Testlauf starten“ liegen an derselben Stelle, ein Doppeltipp startet die Pumpe nicht.
+    await wiz.startRun()
+    check(wiz.startLocked && wiz.phase == .ready, "Doppeltipp auf „Weiter“ startet die Pumpe nicht")
     wiz.back(); check(wiz.stepNumber == 2, "zurück zu Schritt 2")
 
     // 11. Kalibrierlauf abgelehnt (Pumpe belegt)
@@ -217,6 +223,21 @@ func run() async {
     await cal2.stopRun()
     clock.advance(30)
 
+    // 11b. Nach „Lauf abbrechen“ sperrt der Start kurz: Ein Doppeltipp startet die Pumpe nicht wieder (C55).
+    clock.advance(3700)
+    let lock = CalibrationModel(app: app, maxAttempts: 2)
+    let lockRun = Task { await lock.startRun() }
+    for _ in 0..<100 { if case .running = lock.phase { break }; try? await Task.sleep(for: .milliseconds(20)) }
+    if case .running = lock.phase {} else { check(false, "Lauf für die Sperre gestartet: \(lock.phase)") }
+    await lock.stopRun()
+    check(lock.phase == .ready && lock.startLocked, "nach Abbruch gesperrt")
+    await lock.startRun()
+    check(lock.phase == .ready, "Doppeltipp startet nicht")
+    try? await Task.sleep(for: .seconds(CalibrationModel.startLock + 0.3))
+    check(!lock.startLocked, "Sperre endet von selbst")
+    await lockRun.value
+    clock.advance(3700)
+
     // 12. Lokaler Zwischenspeicher beim Start
     let offline = AppState(client: mock, cache: SettingsCache(url: cacheURL))
     check(offline.settings?.deviceName == "Hydro Bad" && offline.settingsFromCache, "Start aus Zwischenspeicher")
@@ -226,48 +247,75 @@ func run() async {
     try? FileManager.default.removeItem(at: tempDir)
 }
 
-// 13. Grenzwerte im Standardmodus (Slider-Regeln)
+// 13. Seite „Grenzen“: Regler mit zwei Griffen
 func thresholdRuleChecks() {
+    typealias R = ThresholdRules
+    let width = 300.0
     for metric in Metric.allCases {
-        let r = ThresholdRules.range(for: metric), st = ThresholdRules.step(for: metric)
+        let r = R.range(for: metric), st = R.step(for: metric)
         check(r.lowerBound < r.upperBound && st > 0 && st < r.upperBound - r.lowerBound, "\(metric): Bereich und Schritt sinnvoll")
-        for side in [ThresholdRules.Bound.lower, .upper] {
-            check(!ThresholdRules.word(for: metric, bound: side).isEmpty, "\(metric): Alltagswort")
-            let v = ThresholdRules.startValue(for: metric, bound: side, other: nil)
-            check(r.contains(v), "\(metric): Startwert im Bereich")
+        check(R.scale(for: metric, stored: nil) == r, "\(metric): Skala ohne gespeicherte Grenze")
+        for side in [R.Bound.lower, .upper] {
+            check(!R.word(for: metric, bound: side).isEmpty, "\(metric): Alltagswort")
+            // Jeder Griff bleibt an jeder Stelle auf der Skala und mindestens eine Raststufe vom anderen entfernt
+            for other in [nil, r.lowerBound, r.lowerBound + 3 * st, r.upperBound] {
+                for x in stride(from: -40.0, through: width + 40, by: 7) {
+                    guard let v = R.limit(at: x, bound: side, other: other, metric: metric, scale: r, width: width) else { continue }
+                    let gap = other.map { side == .lower ? $0 - v : v - $0 } ?? st
+                    let cornered = other == (side == .lower ? r.lowerBound : r.upperBound)
+                    check(r.contains(v) && gap >= (cornered ? 0 : st - 1e-9), "\(metric) \(side) bei \(x), Gegenseite \(other as Any): \(v)")
+                }
+            }
         }
     }
-    // Gegenseite begrenzt den Slider; ein vorhandener Wert außerhalb erweitert ihn
-    let lowerRange = ThresholdRules.sliderRange(for: .waterTempC, bound: .lower, current: 16, other: 26)
-    check(lowerRange.upperBound == 26 && lowerRange.lowerBound == 10, "Untergrenze endet an der Obergrenze")
-    let upperRange = ThresholdRules.sliderRange(for: .waterTempC, bound: .upper, current: 26, other: 16)
-    check(upperRange.lowerBound == 16 && upperRange.upperBound == 35, "Obergrenze beginnt an der Untergrenze")
-    let wide = ThresholdRules.sliderRange(for: .ph, bound: .upper, current: 9.5, other: nil)
-    check(wide.upperBound == 9.5, "vorhandener Wert außerhalb erweitert den Bereich")
-    // Startwert passt zur Gegenseite, nie Min über Max
-    let s = ThresholdRules.startValue(for: .waterTempC, bound: .upper, other: 30)
-    check(s >= 30, "Obergrenze nicht unter der Untergrenze")
-    let s2 = ThresholdRules.startValue(for: .waterTempC, bound: .lower, other: 12)
-    check(s2 <= 12, "Untergrenze nicht über der Obergrenze")
-    check(ThresholdRules.snap(0.30000000000000004, metric: .ph) == 0.3, "Rauschen wird gerundet")
-    check(ThresholdRules.snap(22.26, metric: .waterTempC) == 22.5, "auf 0,5 °C gerundet")
+    let water = R.range(for: .waterTempC)
+    // Ganz am Rand heißt keine Grenze, der erste Wert der Skala ist eine eigene Stelle
+    check(R.limit(at: 0, bound: .lower, other: 26, metric: .waterTempC, scale: water, width: width) == nil, "linker Rand: keine Untergrenze")
+    check(R.limit(at: width, bound: .upper, other: 16, metric: .waterTempC, scale: water, width: width) == nil, "rechter Rand: keine Obergrenze")
+    check(R.limit(at: R.openStop, bound: .lower, other: 26, metric: .waterTempC, scale: water, width: width) == 10, "Anfang der Skala")
+    check(R.position(of: nil, bound: .lower, scale: water, width: width) == 0 && R.position(of: nil, bound: .upper, scale: water, width: width) == width, "offene Griffe am Rand")
+    for v in [10, 16.5, 26, 35.0] {
+        let x = R.position(of: v, bound: .lower, scale: water, width: width)
+        check(R.limit(at: x, bound: .lower, other: nil, metric: .waterTempC, scale: water, width: width) == v, "hin und zurück: \(v)")
+    }
+    // Gespeicherter Wert außerhalb: Die Skala wächst, der Wert bleibt, was er ist
+    let wide = R.scale(for: .ph, stored: Threshold(min: 3.5, max: 9.5))
+    check(wide == 3.5...9.5, "gespeicherte Grenzen erweitern die Skala")
+    check(R.limit(at: 200, bound: .lower, other: 16.3, metric: .waterTempC, scale: water, width: width) == 15.5, "krumme Gegenseite: gerastet mit Abstand")
+    // VoiceOver: Schritt für Schritt bis „keine Grenze“ und zurück
+    check(R.stepped(16, up: true, bound: .lower, other: 26, metric: .waterTempC, scale: water) == 16.5, "eine Stufe hoch")
+    check(R.stepped(10, up: false, bound: .lower, other: 26, metric: .waterTempC, scale: water) == nil, "unter den Anfang: keine Grenze")
+    check(R.stepped(nil, up: true, bound: .lower, other: 26, metric: .waterTempC, scale: water) == 10, "von keiner Grenze zurück auf die Skala")
+    check(R.stepped(nil, up: false, bound: .lower, other: 26, metric: .waterTempC, scale: water) == nil, "weiter nach außen geht es nicht")
+    check(R.stepped(35, up: true, bound: .upper, other: 16, metric: .waterTempC, scale: water) == nil, "über das Ende: keine Grenze")
+    check(R.stepped(nil, up: false, bound: .upper, other: 16, metric: .waterTempC, scale: water) == 35, "oben zurück auf die Skala")
+    check(R.stepped(25.5, up: true, bound: .lower, other: 26, metric: .waterTempC, scale: water) == 25.5, "nie an die Gegenseite")
+    // Griffwahl
+    check(R.grabbed(at: 60, lower: 50, upper: 200, movingRight: true) == .lower && R.grabbed(at: 210, lower: 50, upper: 200, movingRight: false) == .upper, "nächster Griff")
+    check(R.grabbed(at: 125, lower: 50, upper: 200, movingRight: true) == nil, "zwischen den Griffen: keiner")
+    check(R.grabbed(at: 102, lower: 100, upper: 105, movingRight: false) == .lower && R.grabbed(at: 102, lower: 100, upper: 105, movingRight: true) == .upper, "übereinander: Zugrichtung")
+    // Sätze
+    check(R.caption(for: .waterTempC, threshold: Threshold(min: 16, max: 26)) == "Gut von 16 bis 26 °C", "Satz mit beiden Grenzen")
+    check(R.caption(for: .ecMsCm, threshold: Threshold(min: 1, max: nil)) == "Gut ab 1,0 · nach oben keine Grenze", "Satz ohne Obergrenze, ohne Einheit")
+    check(R.caption(for: .airHumidityPct, threshold: Threshold(min: nil, max: 85)) == "Gut bis 85 % · nach unten keine Grenze", "Satz ohne Untergrenze")
+    check(R.caption(for: .airTempC, threshold: Threshold()) == "Keine Grenze, keine Warnung", "Satz ohne Grenzen")
+    check(R.endWord(for: .ecMsCm, bound: .upper, value: 2) == "zu viel" && R.endWord(for: .airTempC, bound: .lower, value: nil) == "keine Grenze", "Wörter am Rand")
+    check(R.spoken(16.5, metric: .waterTempC) == "16,5 °C" && R.spoken(nil, metric: .lux) == "keine Grenze", "gesprochen")
+    check(R.snap(0.30000000000000004, metric: .ph) == 0.3, "Rauschen wird gerundet")
+    check(R.snap(22.26, metric: .waterTempC) == 22.5, "auf 0,5 °C gerundet")
 }
 thresholdRuleChecks()
 
 /// Menüaufbau der Einstellungen (N1): Standard und Entwicklermodus getrennt, Sensoren ohne Gerätewert fehlen.
 func menuChecks() {
-    let std = SettingsMenu.items(mode: .standard, hasSettings: true, hasFertilizer: true)
-    check(std == [.connection, .device, .fertilizer, .notifications, .display], "Standard: kurze Liste in fester Reihenfolge")
-    let dev = SettingsMenu.items(mode: .developer, hasSettings: true, hasFertilizer: true)
-    check(dev == [.connection, .device, .fertilizer, .notifications, .data, .dosing, .schedules, .display], "Entwickler: Technik vor Ansicht")
-    check(!std.contains(.data) && !std.contains(.dosing) && !std.contains(.schedules), "Standard zeigt keine Technikseiten")
-    check(!SettingsMenu.items(mode: .standard, hasSettings: true, hasFertilizer: false).contains(.fertilizer), "ohne Düngerquelle keine Zeile Dünger")
-    check(!SettingsMenu.items(mode: .developer, hasSettings: true, hasFertilizer: false).contains(.fertilizer), "auch im Entwicklermodus ohne Düngerquelle keine Zeile")
+    let std = SettingsMenu.items(mode: .standard, hasSettings: true), dev = SettingsMenu.items(mode: .developer, hasSettings: true)
+    check(std == [.notifications, .limits, .help, .display], "Standard: vier Zeilen (Entwurf A)")
+    check(dev == [.notifications, .data, .dosing, .schedules, .help, .display], "Entwickler: Technik statt „Grenzen“ (Entscheidung 70)")
     for mode in AppMode.allCases {
-        check(SettingsMenu.items(mode: mode, hasSettings: false, hasFertilizer: true) == [.connection, .display], "ohne Geräteeinstellungen nur Verbindung und Ansicht (\(mode))")
-        let list = SettingsMenu.items(mode: mode, hasSettings: true, hasFertilizer: true)
-        check(Set(list).count == list.count, "keine Seite doppelt (\(mode))")
+        check(SettingsMenu.items(mode: mode, hasSettings: false) == [.help, .display], "ohne Geräteeinstellungen nur Hilfe und App (\(mode))")
     }
+    // Jede Seite ist erreichbar: „Dein Herbs“ über die Karte, der Rest über die Liste
+    check(Set(std + dev + [.device]) == Set(SettingsPage.allCases), "keine Seite ohne Weg")
     check(SettingsPage.allCases.allSatisfy { !$0.title.isEmpty && !$0.symbol.isEmpty }, "jede Seite hat Titel und Symbol")
 
     check(SettingsMenu.dataMetrics(sensors: nil) == SettingsMenu.metricOrder, "ohne Statusangabe alle sieben Messwerte")
@@ -279,32 +327,124 @@ func menuChecks() {
     check(!shown.contains(.ph) && !shown.contains(.lux), "nicht verbaute Sensoren erscheinen nicht")
     check(shown.contains(.ecMsCm) && shown.contains(.waterTempC), "Sensoren mit Fehler oder ok bleiben (Grenzen trotzdem einstellbar)")
     check(shown.first == .waterTempC, "Reihenfolge wie im Dashboard")
+    // Seite „Grenzen“: Licht und Säuregrad nur mit gespeicherter Grenze und eingebautem Sensor
+    check(SettingsMenu.limitMetrics(sensors: nil, stored: []) == [.waterTempC, .ecMsCm, .airTempC, .airHumidityPct], "Grenzen: vier Regler")
+    check(SettingsMenu.limitMetrics(sensors: nil, stored: [.ph, .lux, .levelPct]) == [.waterTempC, .ecMsCm, .airTempC, .airHumidityPct, .lux, .ph], "Grenzen: gespeicherte bleiben abschaltbar")
+    check(!SettingsMenu.limitMetrics(sensors: status, stored: [.ph, .lux]).contains(.ph), "Grenzen: ohne Sensor kein Regler")
 
-    var input = SettingsMenu.Summary(connection: "Verbunden", deviceName: "Herbs", fertilizerName: "Herbs-Dünger", notificationsOn: true,
-                                     metricCount: 5, calibrated: true, scheduleRows: 3, developer: false)
-    check(SettingsMenu.summary(.connection, input) == "Verbunden", "Kurzfassung Verbindung")
-    check(SettingsMenu.summary(.device, input) == "Herbs", "Kurzfassung Name")
-    check(SettingsMenu.summary(.fertilizer, input) == "Herbs-Dünger", "Kurzfassung Dünger")
+    var input = SettingsMenu.Summary(notificationsOn: true, calibrated: true, scheduleRows: 3)
     check(SettingsMenu.summary(.notifications, input) == "an", "Kurzfassung Benachrichtigen an")
     input.notificationsOn = false
     check(SettingsMenu.summary(.notifications, input) == "aus", "Kurzfassung Benachrichtigen aus")
-    check(SettingsMenu.summary(.data, input) == "5 Messwerte", "Kurzfassung Messwerte")
-    input.metricCount = 1
-    check(SettingsMenu.summary(.data, input) == "1 Messwert", "Einzahl bei einem Messwert")
     check(SettingsMenu.summary(.dosing, input) == "kalibriert", "Kurzfassung Dosierung")
     input.calibrated = false
     check(SettingsMenu.summary(.dosing, input) == "nicht kalibriert", "Kurzfassung Dosierung unkalibriert")
     check(SettingsMenu.summary(.schedules, input) == "3 Einträge", "Kurzfassung Zeitpläne")
-    check(SettingsMenu.summary(.display, input) == "Standard", "Kurzfassung Ansicht Standard")
-    input.developer = true
-    check(SettingsMenu.summary(.display, input) == "Entwicklermodus", "Kurzfassung Ansicht Entwickler")
     check(SettingsMenu.limitsSummary(Threshold(min: nil, max: nil)) == "keine Grenze", "Kurzfassung ohne Grenzen")
     check(SettingsMenu.limitsSummary(Threshold(min: 12, max: 28.5)).hasSuffix("bis 28,5") || SettingsMenu.limitsSummary(Threshold(min: 12, max: 28.5)).hasSuffix("bis 28.5"), "Kurzfassung beider Grenzen")
     check(SettingsMenu.limitsSummary(Threshold(min: 5.5, max: nil)).hasPrefix("ab 5"), "Kurzfassung nur Untergrenze")
     check(SettingsMenu.limitsSummary(Threshold(min: nil, max: 30)) == "bis 30", "Kurzfassung nur Obergrenze")
 }
+
+// MARK: C07
+
+@MainActor
+func c07Checks() async {
+    let (_, app) = await makeEnvironment(TestClock())
+    guard let device = app.settings else { check(false, "C07: Einstellungen geladen"); return }
+
+    // Zeitplan: Start = Ende (Entscheidung 37)
+    var same = device
+    same.schedules.circulation[0].endLocal = same.schedules.circulation[0].startLocal
+    check(SettingsRules.issues(in: same).map(\.field) == ["schedules.circulation.time"], "Start = Ende: Sichern gesperrt")
+
+    // Zeitumstellung: „Nächster Lauf“ ist eine Uhrzeit, keine Sekundenzahl ab Tagesbeginn
+    let berlin = TimeZone(identifier: "Europe/Berlin")!
+    var cal = Calendar(identifier: .gregorian); cal.timeZone = berlin
+    let row = CirculationSchedule(id: "c1", enabled: true, days: Weekday.week, startLocal: "06:00", endLocal: "22:00")
+    for (month, day) in [(3, 28), (10, 31)] {
+        let midnight = cal.date(from: DateComponents(year: 2027, month: month, day: day))!
+        let next = CirculationPlan.nextRun([row], after: midnight, timeZone: berlin)
+        let parts = next.map { cal.dateComponents([.day, .hour, .minute], from: $0) }
+        check(parts?.day == day && parts?.hour == 6 && parts?.minute == 0, "\(day).\(month).2027: nächster Lauf 06:00 (\(parts?.hour ?? -1) Uhr)")
+        check(next.map { CirculationPlan.wantsPump([row], at: $0, timeZone: berlin) } == true, "\(day).\(month).2027: nextRun und phase einig")
+    }
+
+    // Unbekannte Felder in Zeitplanzeilen überleben das Ändern
+    if case .object(var root) = json(device), case .object(var schedules)? = root["schedules"] {
+        for list in ["circulation", "dosing"] {
+            guard case .array(var rows)? = schedules[list], case .object(var first) = rows[0] else { check(false, "C07: \(list)"); continue }
+            first["x"] = .number(5)
+            if list == "circulation" { first["cycle"] = .object(["on_s": .number(900), "off_s": .number(4500), "y": .string("neu")]) }
+            rows[0] = .object(first)
+            schedules[list] = .array(rows)
+        }
+        root["schedules"] = .object(schedules)
+        let data = try! APICoding.encoder().encode(JSONValue.object(root))
+        let loaded = try! APICoding.decoder().decode(DeviceSettings.self, from: data)
+        var edited = loaded
+        edited.schedules.circulation[0].days = [.mon]
+        edited.schedules.dosing[0].days = [.tue]
+        let patch = json(try! SettingsRules.patch(SettingsRules.changes(from: loaded, to: edited), settingsRev: 1))
+        func first(_ list: String) -> JSONValue? {
+            if case .array(let rows)? = patch["schedules"]?[list] { rows.first } else { nil }
+        }
+        check(first("circulation")?["x"]?.int == 5, "unbekanntes Feld der Pumpen-Zeile bleibt")
+        check(first("circulation")?["cycle"]?["y"]?.string == "neu", "unbekanntes Feld im Zyklus bleibt")
+        check(first("dosing")?["x"]?.int == 5, "unbekanntes Feld der Dosier-Zeile bleibt")
+        check(first("circulation")?["days"] != nil && first("circulation")?["cycle"]?["on_s"]?.int == 900, "bekannte Felder weiter vorhanden")
+    } else { check(false, "C07: Einstellungen als JSON") }
+
+    // Eingaben während des Sicherns bleiben
+    let slow = MockDeviceClient(latency: .milliseconds(80), timeoutDelay: .milliseconds(10), liveInterval: .seconds(60))
+    let slowApp = AppState(client: slow, cache: nil)
+    await slowApp.loadInitialData()
+    let model = SettingsModel(app: slowApp)
+    model.draft?.deviceName = "Erster Name"
+    let saving = Task { await model.save() }
+    while !model.isSaving { await Task.yield() }
+    model.draft?.thresholds[.waterTempC] = Threshold(min: 17, max: 24)
+    await saving.value
+    check(slowApp.settings?.deviceName == "Erster Name", "erste Änderung gesichert")
+    check(model.draft?.thresholds[.waterTempC] == Threshold(min: 17, max: 24) && model.changes.count >= 1, "Änderung während des Sicherns bleibt ungesichert stehen")
+
+    // Zahlenfeld: Komma und Punkt, kein Tausenderpunkt
+    check(SettingsRules.parseLimit("2.4") == .value(2.4) && SettingsRules.parseLimit("2,4") == .value(2.4), "„2.4“ und „2,4“ ergeben 2,4")
+    check(SettingsRules.parseLimit("1.234") == .value(1.234) && SettingsRules.parseLimit("1.234,5") == .invalid, "kein Tausendertrennzeichen")
+    check(SettingsRules.parseLimit(" ") == .empty && SettingsRules.parseLimit("-3") == .value(-3) && SettingsRules.parseLimit("abc") == .invalid, "leer, negativ, Unsinn")
+    check(SettingsRules.parseLimit(SettingsRules.limitText(10000)) == .value(10000), "Anzeige ↔ Eingabe bei 10000")
+    check(SettingsRules.limitHint(.value(24), metric: .ecMsCm) != nil && SettingsRules.limitHint(.value(2.4), metric: .ecMsCm) == nil && SettingsRules.limitHint(.invalid, metric: .ph) != nil, "Hinweis bei ungewöhnlich und unlesbar")
+    model.discard()
+    model.draft?.deviceName = "X"
+    model.setInvalidInput("ecMsCm.Max", true)
+    check(!model.canSave, "unlesbare Eingabe sperrt Sichern")
+    model.discard()
+    check(model.invalidInputs.isEmpty, "Verwerfen hebt die Sperre auf")
+
+    // Hinweise zum Pumpenplan
+    var off = row; off.enabled = false
+    var noDays = row; noDays.days = []
+    check(SettingsRules.circulationWarning([row]) == nil && SettingsRules.circulationWarning([off, noDays]) != nil && SettingsRules.circulationWarning([]) != nil, "Warnung „läuft nie“")
+    check(SettingsRules.cycleSummary(CirculationCycle(onS: 900, offS: 4500)) == "15 min an, 75 min aus" && SettingsRules.cycleSummary(nil) == nil, "Zyklus in der Zeile")
+
+    // Gerätewechsel verwirft den Entwurf (seit C02, hier festgehalten)
+    model.draft?.deviceName = "Altes Gerät"
+    slowApp.replaceClient(MockDeviceClient(latency: .zero, liveInterval: .seconds(60)), cache: nil)
+    model.syncFromApp()
+    check(model.draft == nil && !model.hasChanges, "neues Gerät: Entwurf verworfen")
+
+    // Zurück auf Werk setzt den Düngernamen zurück (Entscheidung 54, seit C05 im Mock)
+    var named = SettingsPatch(settingsRev: app.settings!.settingsRev)
+    named.setStepsPerMl(150)
+    named.setFertilizerName("Mein Dünger")
+    app.adoptSettings(try! await app.client.updateSettings(named))
+    check(app.settings?.dosing.fertilizerName == "Mein Dünger", "eigener Dünger gesetzt")
+    _ = await CalibrationModel(app: app, maxAttempts: 2).resetToFactory()
+    check(app.settings?.dosing.fertilizerName == "Herbs-Dünger", "Zurück auf Werk: Werksname (\(app.settings?.dosing.fertilizerName ?? "-"))")
+}
 menuChecks()
 
 await run()
+await c07Checks()
 print("\(checks - failures) von \(checks) Prüfungen ok")
 if failures > 0 { exit(1) }

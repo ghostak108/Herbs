@@ -7,6 +7,7 @@ import SwiftUI
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
+        AppLog.note(.start, "App gestartet")
         #if os(iOS)
         HerbsNavigationBar.apply()
         #endif
@@ -28,11 +29,15 @@ import SwiftUI
                 }
                 // Prüft Benachrichtigungen, fragt aber nie nach Erlaubnis (nur der Schalter in den Einstellungen).
                 .task { await notifications.run(app: appState, link: link) }
+                .modifier(PauseReminderSync(notifications: notifications, app: appState))
                 // Hintergrund: Live-Kanal beenden. Wieder aktiv: sofort neu verbinden (R1).
                 .onChange(of: scenePhase) { _, phase in
                     switch phase {
-                    case .background: appState.suspend()
+                    case .background:
+                        AppLog.note(.start, "Hintergrund")
+                        appState.suspend()
                     case .active:
+                        AppLog.note(.start, "aktiv")
                         appState.resume()
                         link.retryWhenActive()
                     default: break

@@ -3,7 +3,9 @@ import SwiftUI
 /// Farben des Designsystems. Die Werte liegen im Asset-Katalog (hell/dunkel); `run-contrast-tests.sh`
 /// liest dieselben Colorsets und prüft die Kontraste (Text mind. 4,5 : 1).
 enum HydroColors {
-    /// Hauptfarbe: Auswahl, Hauptknöpfe, „alles gut“.
+    /// Marke (C57): Hauptknöpfe, Auswahl, Tab und Listensymbole. Hell Dunkelgrün, dunkel Sand; Schrift darauf ist `onAccent`.
+    static let brand = Color("HydroBrand")
+    /// Ampel „alles gut“, sonst nichts: Die Marke ist fast so dunkel wie die Schrift und fiele als Zustand nicht auf.
     static let green = Color("HydroGreen")
     /// Wasser, Pumpe, Füllstand.
     static let water = Color("HydroWater")
@@ -20,13 +22,17 @@ enum HydroColors {
     static let indigo = Color("HydroIndigo")
     /// Luftdruck: ruhiges Grau-Blau (Hintergrundwert, keine Pflanzengröße; nicht mit der Luftfeuchte in Cyan zu verwechseln).
     static let slate = Color("HydroSlate")
+    /// Lufttemperatur (gebrannter Ton).
+    static let clay = Color("HydroClay")
     /// Alarm, „jetzt handeln“.
     static let alert = Color("HydroAlert")
     static let background = Color("HydroBackground")
     static let card = Color("HydroCard")
     static let ink = Color("HydroInk")
     static let inkSecondary = Color("HydroInkSecondary")
-    /// Text auf gefüllten Flächen in Grün, Blau, Rot.
+    /// Feine Kante um Karten und helle Pillen: Weiß auf Sand hat nur 1,03 : 1.
+    static let edge = ink.opacity(0.12)
+    /// Text auf gefüllten Flächen in Marke, Grün, Blau, Rot.
     static let onAccent = Color("HydroOnAccent")
     /// Text auf der gelben Fläche.
     static let onSun = Color("HydroOnSun")
@@ -40,7 +46,7 @@ extension Metric {
         case .ecMsCm: HydroColors.earth
         case .ph: HydroColors.indigo
         case .levelPct: HydroColors.teal
-        case .airTempC: .brown
+        case .airTempC: HydroColors.clay
         case .airHumidityPct: HydroColors.cyan
         case .lux: HydroColors.sunText
         // M2: Luftdruck eigene Farbe (Grau-Blau), Wasserstand wie der Füllstand (derselbe Tank).

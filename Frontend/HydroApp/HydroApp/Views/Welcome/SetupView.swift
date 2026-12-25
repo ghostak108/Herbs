@@ -10,8 +10,8 @@ enum SetupSearchPhase: Equatable {
     case denied
 }
 
-/// Geführte Einrichtung beim ersten Start (N3): Vollbild-Assistent wie der Dünger-Assistent (14b),
-/// Fortschritt oben, eine Karte, Knöpfe fest unten. Schritte: Gerät finden, PIN (nur wenn nötig), Name, Kräuter, Fertig.
+/// Geführte Einrichtung beim ersten Start (N3) im gemeinsamen Rahmen `WizardPage`. Die Bühne vom Start zeigt den Stand: graue Pflanze
+/// mit Suchwellen, beim Fund richtet sie sich auf und wird grün. Schritte: Gerät finden, PIN (nur wenn nötig), Name, Kräuter, Fertig.
 /// Echtes Gerät: nutzt den `ConnectionManager`. Simuliertes Gerät (Mock): simulierter Fund mit Debug-Schaltern.
 struct SetupView: View {
     /// `true`, wenn die Einrichtung bis zum Ende durchlief; `false` bei „Später“.
@@ -94,37 +94,20 @@ struct SetupView: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    progressHeader
-                    card
-                }
-                .padding(16)
-                .frame(maxWidth: 560)
-                .frame(maxWidth: .infinity)
-                .animation(reduceMotion ? nil : .smooth(duration: 0.3), value: step)
-            }
-            .scrollDismissesKeyboard(.interactively)
-            .background(HerbsColors.paper.ignoresSafeArea())
-            // Knöpfe unten fest: Wechselt die Karte ihre Höhe, springt der Hauptknopf nicht weg.
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                actions
-                    // Feste Leiste: bei größter Schrift nicht über die Hälfte des Bildschirms (die Karte scrollt, die Leiste nicht).
-                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-                    .padding(.horizontal, 16).padding(.vertical, 12)
-                    .frame(maxWidth: 560).frame(maxWidth: .infinity)
-                    .background(HerbsColors.paper)
+            WizardPage(title: "Einrichtung", step: stepNumber, count: stepCount, page: cardKey, problem: pairProblem, compactStage: needsRoom,
+                       primary: primary, secondary: secondary) { top in
+                SetupStage(mood: mood, searching: step == .device && phase == .searching, topInset: top)
+            } content: {
+                // Übereinander statt untereinander: Beim Wechsel schiebt der gehende Text den kommenden nicht nach unten.
+                ZStack(alignment: .topLeading) { card }
+                    .animation(reduceMotion ? nil : .smooth(duration: 0.3), value: cardKey)
             }
             .keyboardDoneButton()
-            .hapticOnChange(step)
-            .sensoryFeedback(.success, trigger: step == .summary)
+            .environment(\.hasKeyboardRow, true)
+            .haptic(on: step) { _, new in new == .summary ? .success : .selection }
             .feedbackOverlay(nameModel?.feedback.flatMap { $0.kind == .failure ? $0 : nil }, dismiss: { nameModel?.dismissFeedback() }) {
                 FeedbackBanner(feedback: $0) { nameModel?.dismissFeedback() }
             }
-            .navigationTitle("Einrichtung")
-            #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
-            #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Später") { searchTask?.cancel(); onFinish(false) } }
                 #if DEBUG
@@ -135,7 +118,7 @@ struct SetupView: View {
         #if os(macOS)
         .frame(minWidth: 420, minHeight: 640)
         #endif
-        .tint(HydroColors.green)
+        .tint(HydroColors.brand)
         .onAppear(perform: restart)
         .onDisappear { searchTask?.cancel() }
         .onChange(of: phase) { _, new in if new != .searching { firstSearchDone = true } }
@@ -145,14 +128,27 @@ struct SetupView: View {
         .onChange(of: app.settings?.settingsRev) { _, _ in nameModel?.syncFromApp() }
     }
 
-    private var progressHeader: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Schritt \(stepNumber) von \(stepCount)")
-                .font(.hydroCaption).foregroundStyle(HydroColors.inkSecondary)
-                .dynamicTypeSize(...DynamicTypeSize.accessibility1)
-                .contentTransition(.numericText())
-            ProgressView(value: Double(stepNumber), total: Double(stepCount))
-                .tint(HydroColors.green).accessibilityHidden(true)
+    private struct CardKey: Equatable { var step: SetupStep; var phase: SetupSearchPhase; var paired: Bool }
+    private var cardKey: CardKey { CardKey(step: step, phase: phase, paired: isPaired) }
+
+    private var pairProblem: String? { step == .pairing && !isPaired ? (isSimulated ? simPairError : link?.pairError) : nil }
+
+    private var mood: HomeLevel {
+        guard step == .device else { return .good }
+        return switch phase {
+        case .searching: .unknown
+        case .choose, .found: .good
+        case .notFound, .denied: .notice
+        }
+    }
+
+    /// Prüfliste, Geräteauswahl und Zusammenfassung brauchen Platz, dort ist die Bühne kleiner.
+    private var needsRoom: Bool {
+        guard step == .device else { return step == .summary }
+        return switch phase {
+        case .choose, .notFound: true
+        case .searching: slow
+        case .found, .denied: false
         }
     }
 
@@ -169,73 +165,56 @@ struct SetupView: View {
     }
     #endif
 
-    // MARK: Karten
+    // MARK: Schritte
+
+    private var swap: AnyTransition { .swap(reduceMotion: reduceMotion) }
 
     @ViewBuilder private var card: some View {
-        HerbsCard(ornament: false, accent: HydroColors.green) {
-            VStack(alignment: .leading, spacing: 14) {
-                switch step {
-                case .device: deviceCard
-                case .pairing: pairingCard
-                case .name: nameCard
-                case .herbs: herbsCard
-                case .summary: summaryCard
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
+        switch step {
+        case .device: deviceCard
+        case .pairing: pairingCard
+        case .name: nameCard.transition(swap)
+        case .herbs: WizardStep(title: "Gemacht für \(SetupRules.herbsKind)", text: SetupRules.herbsText).transition(swap)
+        case .summary: summaryCard.transition(swap)
         }
-        .fadeInOnAppear()
-    }
-
-    private func title(_ text: String) -> some View {
-        Text(text).herbsCardTitleStyle().foregroundStyle(HydroColors.ink).accessibilityAddTraits(.isHeader)
-    }
-
-    private func paragraph(_ text: String) -> some View {
-        Text(text).font(.body).foregroundStyle(HydroColors.ink).fixedSize(horizontal: false, vertical: true)
-    }
-
-    private func icon(_ name: String, _ color: Color = HydroColors.green) -> some View {
-        Image(systemName: name).font(.system(size: 36)).foregroundStyle(color).accessibilityHidden(true)
     }
 
     @ViewBuilder private var deviceCard: some View {
         switch phase {
         case .searching:
-            SearchPulse().frame(maxWidth: .infinity)
-            title("Suche dein Herbs …")
-            if !firstSearchDone { paragraph(SetupRules.askText) }
-            else { paragraph("Einen Moment, ich schaue im Netzwerk nach.") }
-            if slow { Text("Das dauert länger als sonst. Prüfe:").font(.callout).foregroundStyle(HydroColors.inkSecondary); hints }
-        case .choose(let devices):
-            icon("rectangle.stack")
-            title("Mehrere Herbs gefunden")
-            paragraph("Welches soll es sein?")
-            ForEach(devices) { device in
-                Button { link?.select(device) } label: { deviceRow(device) }.buttonStyle(.plain)
+            WizardStep(title: "Suche dein Herbs …", text: firstSearchDone ? "Einen Moment, ich schaue im Netzwerk nach." : SetupRules.askText) {
+                if slow { Text("Das dauert länger als sonst. Prüfe:").font(.callout).foregroundStyle(HydroColors.inkSecondary); SetupHints() }
             }
+            .transition(swap)
+        case .choose(let devices):
+            WizardStep(title: "Mehrere Herbs gefunden", text: "Tippe auf deins.") {
+                ForEach(devices) { device in
+                    Button { link?.select(device) } label: { HerbsCard(ornament: false) { deviceRow(device) } }.buttonStyle(.plain)
+                }
+            }
+            .transition(swap)
         case .found(let device):
-            icon("checkmark.circle.fill")
-            title("\(device.info.deviceName) gefunden")
-            deviceRow(device)
-            if isSimulated { Text("Simuliertes Gerät (nur Entwicklung).").font(.callout).foregroundStyle(HydroColors.inkSecondary) }
+            WizardStep(title: "\(device.info.deviceName) gefunden",
+                       text: isSimulated ? "Simuliertes Gerät (nur Entwicklung)." : "Es ist im WLAN und antwortet.") {
+                // Adresse und Firmware helfen sonst nur bei mehreren Geräten.
+                if appMode == .developer { HerbsCard(ornament: false) { deviceRow(device) } }
+            }
+            .transition(swap)
         case .notFound(let message):
-            icon("magnifyingglass", .orange)
-            title("Kein Herbs gefunden")
-            if let message { Label(message, systemImage: "exclamationmark.triangle").font(.callout).foregroundStyle(.orange) }
-            hints
-            manualBlock
+            WizardStep(title: "Kein Herbs gefunden") {
+                if let message { Label(message, systemImage: "exclamationmark.triangle").font(.callout).foregroundStyle(HydroColors.sunText) }
+                SetupHints()
+                manualBlock
+            }
+            .transition(swap)
         case .denied:
-            icon("network.slash", .orange)
-            title("Netzwerkzugriff gesperrt")
-            paragraph(SetupRules.deniedText)
-            manualBlock
+            WizardStep(title: "Netzwerkzugriff gesperrt", text: LocalNetworkRules.deniedText).transition(swap)
         }
     }
 
     private func deviceRow(_ device: FoundDevice) -> some View {
         HStack(spacing: 12) {
-            Image(systemName: "leaf.fill").foregroundStyle(HydroColors.green).accessibilityHidden(true)
+            Image(systemName: "leaf.fill").foregroundStyle(HydroColors.brand).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(device.info.deviceName).font(.headline).foregroundStyle(HydroColors.ink)
                 Text(isSimulated ? device.endpoint.display : "\(device.endpoint.display) · Firmware \(device.info.firmwareVersion)")
@@ -247,85 +226,63 @@ struct SetupView: View {
         .accessibilityElement(children: .combine)
     }
 
-    private var hints: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            ForEach(SetupRules.notFoundHints, id: \.text) { hint in
-                HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    Image(systemName: hint.symbol).frame(width: 26).accessibilityHidden(true)
-                    Text(hint.text).fixedSize(horizontal: false, vertical: true)
-                }
-                .font(.callout).foregroundStyle(HydroColors.ink)
-            }
-        }
-    }
-
     private var manualBlock: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Oder trage die Adresse von Hand ein:").font(.callout).foregroundStyle(HydroColors.inkSecondary)
             TextField("z. B. 192.168.1.42 oder hydro.local", text: $manualHost)
-                .setupField().autocorrectionDisabled()
+                .accessibilityLabel("IP-Adresse oder Name")
+                .herbsField(fill: HydroColors.card).autocorrectionDisabled()
                 .onSubmit(connectManually)
                 #if os(iOS)
                 .textInputAutocapitalization(.never).keyboardType(.URL)
                 #endif
             Button("Mit dieser Adresse suchen", action: connectManually)
-                .buttonStyle(.bordered).disabled(DeviceEndpoint.parse(manualHost) == nil)
+                .buttonStyle(PillButtonStyle(kind: .secondary, compact: true)).disabled(DeviceEndpoint.parse(manualHost) == nil)
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)     // wie die festen Knöpfe unten, sonst abgeschnitten
         }
     }
 
-    private var pairingCard: some View {
-        Group {
-            if isPaired {
-                icon("lock.open.fill")
-                title("Gekoppelt")
-                paragraph("Diese App ist mit \(chosen?.info.deviceName ?? "deinem Herbs") gekoppelt.")
-            } else {
-                icon("lock.fill")
-                title("PIN eingeben")
-                paragraph("Gib die PIN von deinem Herbs ein. Sie wird nur zum Koppeln gesendet und nicht gespeichert.")
+    @ViewBuilder private var pairingCard: some View {
+        if isPaired {
+            WizardStep(title: "Gekoppelt", text: "Diese App ist mit \(chosen?.info.deviceName ?? "deinem Herbs") gekoppelt.").transition(swap)
+        } else {
+            WizardStep(title: "PIN eingeben", text: SetupRules.pinText) {
                 SecureField("PIN", text: $pin)
-                    .setupField().onSubmit(pair)
+                    .herbsField(fill: HydroColors.card).onSubmit(pair)
                     #if os(iOS)
                     .keyboardType(.numberPad)
                     #endif
-                if let error = (isSimulated ? simPairError : link?.pairError) {
-                    Text(error).font(.callout).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
+                if let error = pairProblem {
+                    Text(error).font(.callout).foregroundStyle(HydroColors.alert).fixedSize(horizontal: false, vertical: true)
                 }
             }
+            .transition(swap)
         }
     }
 
-    private var nameCard: some View {
-        Group {
-            icon("pencil.line")
-            title("Wie soll dein Herbs heißen?")
-            if nameModel?.draft != nil {
+    @ViewBuilder private var nameCard: some View {
+        let loaded = nameModel?.draft != nil
+        WizardStep(title: "Wie soll dein Herbs heißen?",
+                   text: loaded ? "Der Name erscheint in der App."
+                       : "Die Einstellungen deines Herbs sind noch nicht geladen. Den Namen kannst du später in den Einstellungen ändern.") {
+            if loaded {
                 TextField("Name", text: Binding(get: { nameModel?.draft?.deviceName ?? "" },
                                                 set: { nameModel?.draft?.deviceName = $0; nameFailed = false }))
-                    .setupField()
-                paragraph("Der Name erscheint in der App.")
-            } else {
-                paragraph("Die Einstellungen deines Herbs sind noch nicht geladen. Den Namen kannst du später in den Einstellungen ändern.")
+                    .accessibilityLabel("Name deines Herbs")
+                    .herbsField(fill: HydroColors.card)
             }
-        }
-    }
-
-    private var herbsCard: some View {
-        Group {
-            icon("leaf.fill")
-            title(SetupRules.herbsKind)
-            paragraph(SetupRules.herbsText)
         }
     }
 
     private var summaryCard: some View {
-        Group {
-            icon("checkmark.seal.fill")
-            title("Alles bereit")
-            summaryRow("Gerät", chosen.map { "\($0.endpoint.display)\(isSimulated ? " (simuliert)" : "")" } ?? "–")
-            summaryRow("Name", nameModel?.base?.deviceName ?? chosen?.info.deviceName ?? "–")
-            summaryRow("Pflanzen", SetupRules.herbsKind)
-            paragraph("Herbs ist eingerichtet. Du findest alles Weitere in den Einstellungen, auch diese Einrichtung zum Wiederholen.")
+        WizardStep(title: "Alles bereit", text: "Diese Einrichtung findest du später in den Einstellungen wieder.") {
+            HerbsCard(ornament: false) {
+                VStack(alignment: .leading, spacing: 12) {
+                    summaryRow("Gerät", chosen.map { "\($0.endpoint.display)\(isSimulated ? " (simuliert)" : "")" } ?? "–")
+                    summaryRow("Name", nameModel?.base?.deviceName ?? chosen?.info.deviceName ?? "–")
+                    summaryRow("Pflanzen", SetupRules.herbsKind)
+                }
+            }
         }
     }
 
@@ -336,46 +293,36 @@ struct SetupView: View {
 
     // MARK: Knöpfe
 
-    /// Zwei feste Plätze (Hauptknopf, Nebenknopf): Der Hauptknopf bleibt in jedem Schritt an derselben Stelle.
-    private var actions: some View {
-        VStack(spacing: 10) {
-            switch step {
-            case .device:
-                switch phase {
-                case .searching: primary("Suche läuft …", "magnifyingglass") {}.disabled(true); secondary(nil) {}
-                case .choose: primary("Gerät wählen", "hand.tap") {}.disabled(true); secondary(nil) {}
-                case .found: primary("Weiter", "arrow.right", leaveDevice); secondary("Neu suchen", restart)
-                case .notFound: primary("Neu suchen", "arrow.clockwise", restart); secondary(nil) {}
-                case .denied: primary("Einstellungen öffnen", "gearshape", openSystemSettings); secondary("Neu suchen", restart)
-                }
-            case .pairing:
-                if isPaired { primary("Weiter", "arrow.right") { go(.next) } }
-                else {
-                    primary(link?.isPairing == true ? "Koppeln …" : "Koppeln", "lock.open", pair)
-                        .disabled(SetupRules.cleanedPin(pin) == nil || link?.isPairing == true)
-                }
-                secondary("Zurück") { go(.previous) }
-            case .name:
-                if nameFailed { primary("Ohne Speichern weiter", "arrow.right") { nameModel?.discard(); nameFailed = false; go(.next) } }
-                else { primary("Weiter", "arrow.right", saveName).disabled(nameInvalid || nameModel?.isSaving == true) }
-                secondary("Zurück") { go(.previous) }
-            case .herbs:
-                primary("Weiter", "arrow.right") { go(.next) }; secondary("Zurück") { go(.previous) }
-            case .summary:
-                primary("Los geht’s", "checkmark.circle.fill") { setupDone = true; onFinish(true) }; secondary("Zurück") { go(.previous) }
+    private var primary: WizardButton {
+        switch step {
+        case .device:
+            switch phase {
+            case .searching: WizardButton(title: "Suche läuft …", enabled: false) {}
+            case .choose: WizardButton(title: "Gerät wählen", enabled: false) {}
+            case .found: WizardButton(title: "Weiter", action: leaveDevice)
+            case .notFound: WizardButton(title: "Neu suchen", symbol: "arrow.clockwise", action: restart)
+            case .denied: WizardButton(title: "Einstellungen öffnen", symbol: "gearshape", action: openURL.systemSettings)
             }
+        case .pairing:
+            if isPaired { WizardButton(title: "Weiter") { go(.next) } }
+            else {
+                WizardButton(title: link?.isPairing == true ? "Koppeln …" : "Koppeln", symbol: "lock.open",
+                             enabled: SetupRules.cleanedPin(pin) != nil && link?.isPairing != true, action: pair)
+            }
+        case .name:
+            if nameFailed { WizardButton(title: "Ohne Speichern weiter") { nameModel?.discard(); nameFailed = false; go(.next) } }
+            else { WizardButton(title: "Weiter", enabled: !nameInvalid && nameModel?.isSaving != true, action: saveName) }
+        case .herbs: WizardButton(title: "Weiter") { go(.next) }
+        case .summary: WizardButton(title: "Los geht’s", symbol: "checkmark") { setupDone = true; onFinish(true) }
         }
     }
 
-    private func primary(_ title: String, _ systemImage: String, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) { Label(title, systemImage: systemImage).foregroundStyle(HydroColors.onAccent).frame(maxWidth: .infinity) }
-            .buttonStyle(.borderedProminent).controlSize(.large)
-    }
-
-    /// `nil` = Platz bleibt frei (unsichtbar, nicht bedienbar), damit nichts springt.
-    private func secondary(_ title: String?, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) { Text(title ?? "Zurück").frame(maxWidth: .infinity) }.buttonStyle(.bordered).controlSize(.large)
-            .opacity(title == nil ? 0 : 1).disabled(title == nil).accessibilityHidden(title == nil)
+    private var secondary: WizardButton? {
+        guard step == .device else { return WizardButton(title: "Zurück", kind: .secondary) { go(.previous) } }
+        return switch phase {
+        case .found, .denied: WizardButton(title: "Neu suchen", kind: .secondary, action: restart)
+        case .searching, .choose, .notFound: nil
+        }
     }
 
     // MARK: Ablauf
@@ -477,48 +424,64 @@ struct SetupView: View {
             link?.connect()
         }
     }
+}
 
-    private func openSystemSettings() {
-        #if os(iOS)
-        if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
-        #else
-        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_LocalNetwork") { openURL(url) }
-        #endif
+/// Prüfliste, wenn nichts gefunden wurde. Eigene View, damit die Symbolspalte mit der gedeckelten Schrift aus `WizardStep` wächst.
+private struct SetupHints: View {
+    @ScaledMetric(relativeTo: .callout) private var symbolWidth = 26.0
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(SetupRules.notFoundHints, id: \.text) { hint in
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Image(systemName: hint.symbol).frame(width: symbolWidth).accessibilityHidden(true)
+                    Text(hint.text).fixedSize(horizontal: false, vertical: true)
+                }
+                .font(.callout).foregroundStyle(HydroColors.ink)
+            }
+        }
     }
 }
 
-private extension View {
-    /// Eingabefeld in der Karte: Papierfläche statt schwarzem Systemfeld (im Dunkelmodus lesbar, ohne harten Kontrast).
-    func setupField() -> some View {
-        self.padding(.horizontal, 12).padding(.vertical, 10).frame(minHeight: 44)
-            .background(HerbsColors.paper, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .foregroundStyle(HydroColors.ink)
-    }
-}
-
-/// Suchanimation: Wellen um das WLAN-Symbol. Die Wellen werden aus der Uhrzeit berechnet (kein `repeatForever`),
-/// damit keine Animation in die Position der Karte hineinläuft. Bei „Bewegung reduzieren“ ein ruhiger Ring.
-private struct SearchPulse: View {
+/// Bühne der Einrichtung: dieselbe Pflanze wie auf Start, dazu die Suchwellen.
+private struct SetupStage: View {
+    let mood: HomeLevel
+    let searching: Bool
+    let topInset: CGFloat
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        TimelineView(.animation(paused: reduceMotion)) { context in
-            let t = context.date.timeIntervalSinceReferenceDate / 2.4
-            ZStack {
-                if reduceMotion {
-                    Circle().stroke(HydroColors.green.opacity(0.35), lineWidth: 2)
-                } else {
-                    ForEach(0..<3, id: \.self) { i in
-                        let phase = (t + Double(i) / 3).truncatingRemainder(dividingBy: 1)
-                        Circle().stroke(HydroColors.green, lineWidth: 2)
-                            .scaleEffect(0.3 + 0.7 * phase).opacity(0.7 * (1 - phase))
-                    }
+        PlantHero(mood: mood, topInset: topInset, calm: true)
+            .allowsHitTesting(false)
+            .overlay {
+                if searching { SearchPulse(topInset: topInset).transition(.opacity) }
+            }
+            .animation(reduceMotion ? nil : .smooth(duration: 0.4), value: searching)
+    }
+}
+
+/// Suchwellen um die Pflanze, aus der Uhrzeit berechnet: höchstens 30 Bilder je Sekunde, ruhen in Hintergrund und Stromsparmodus.
+/// Bei „Bewegung reduzieren“ stehen die Ringe still.
+private struct SearchPulse: View {
+    let topInset: CGFloat
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var paused = false
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion || paused)) { context in
+            let t = reduceMotion ? 0.35 : context.date.timeIntervalSinceReferenceDate / 3.6
+            Canvas { ctx, size in
+                let crown = PlantHero.crown(in: size, topInset: topInset)
+                for i in 0..<3 {
+                    let phase = (t + Double(i) / 3).truncatingRemainder(dividingBy: 1)
+                    let r = (50 + 90 * phase) * crown.scale
+                    ctx.stroke(Path(ellipseIn: CGRect(x: crown.center.x - r, y: crown.center.y - r, width: 2 * r, height: 2 * r)),
+                               with: .color(HydroColors.brand.opacity(0.6 * sin(.pi * phase))), lineWidth: 2.5)
                 }
-                Image(systemName: "wifi").font(.system(size: 34)).foregroundStyle(HydroColors.green)
-                    .symbolEffect(.variableColor.iterative, isActive: !reduceMotion)
             }
         }
-        .frame(width: 120, height: 120)
+        .decorPause($paused)
+        .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
 }

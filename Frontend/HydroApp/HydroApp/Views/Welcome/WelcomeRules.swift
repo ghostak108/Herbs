@@ -7,8 +7,13 @@ nonisolated enum WelcomeRules {
     /// `@AppStorage`-Merker: `true`, sobald Willkommen durchlaufen oder übersprungen wurde.
     static let seenKey = "welcomeSeen"
 
-    static let tagline = "Konfiguriere hier dein persönliches Gewächshaus"
+    static let tagline = "Dein Kräutergarten für die Küche"
 
     /// AGB-Zeile der Titelseite: bleibt `nil`, bis Noah den Text liefert (nichts erfinden).
     static let termsLine: String? = nil
+
+    /// Radius, mit dem ein Kreis um `origin` die ganze Fläche deckt: Abstand zur entferntesten Ecke.
+    static func revealRadius(from origin: CGPoint, in size: CGSize) -> CGFloat {
+        hypot(max(abs(origin.x), abs(size.width - origin.x)), max(abs(origin.y), abs(size.height - origin.y)))
+    }
 }

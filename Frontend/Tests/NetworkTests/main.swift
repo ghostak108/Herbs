@@ -360,12 +360,49 @@ func testLocalNetwork() {
     check(manager.contains("case .mock:\n            state = .mock"), "Standardquelle Mock: kein Netzwerkzugriff beim Start")
 }
 
+/// Merkt sich beim Dekodieren, ob das auf dem Hauptthread geschah.
+nonisolated struct ThreadProbe: Decodable, Sendable {
+    let onMain: Bool
+    init(from decoder: Decoder) throws { onMain = pthread_main_np() != 0 }
+}
+
+/// Gegenprobe: `nonisolated async` ohne `@concurrent`, so wie der Client bis C42 dekodierte.
+nonisolated func decodeLikeBefore(_ data: Data) async throws -> ThreadProbe {
+    try APICoding.decoder().decode(ThreadProbe.self, from: data)
+}
+
+nonisolated final class ThreadLog: @unchecked Sendable {
+    private let lock = NSLock()
+    private var items: [Bool] = []
+    func add() { let main = pthread_main_np() != 0; lock.lock(); items.append(main); lock.unlock() }
+    var all: [Bool] { lock.lock(); defer { lock.unlock() }; return items }
+}
+
+@MainActor
+func testDecodingThread(_ device: FakeDevice) async {
+    print("JSON nicht auf dem Hauptthread (C42)")
+    let json = Data("{}".utf8)
+    // Zeigt zugleich, dass die Skripte mit der Nebenläufigkeits-Einstellung der App übersetzen.
+    let before = try? await decodeLikeBefore(json)
+    let now = try? await APICoding.decodeInBackground(ThreadProbe.self, from: json)
+    check(before?.onMain == true, "Gegenprobe: ohne @concurrent läuft es auf dem Hauptthread")
+    check(now?.onMain == false, "decodeInBackground läuft im Hintergrund")
+
+    // Live-Kanal: `tokenProvider` läuft im selben Kontext wie die Empfangsschleife.
+    let log = ThreadLog()
+    let live = LiveConnection(endpoint: DeviceEndpoint(host: "127.0.0.1", port: Int(device.port)),
+                              tokenProvider: { log.add(); return "tok123" })
+    for await update in live.updates() { if isConnected(update) { break } }
+    check(!log.all.isEmpty && !log.all.contains(true), "Live-Kanal läuft im Hintergrund")
+}
+
 let device = FakeDevice(fixtures: fixtureDir)
 testPure()
 testLocalNetwork()
 await testRest(device)
 await testLive(device)
 await testNoReplay(device)
+await testDecodingThread(device)
 testTokenStore()
 await testUnreadableState()
 device.stop()

@@ -33,7 +33,7 @@ enum ConnectionMode: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .automatic: "Automatisch (Bonjour)"
+        case .automatic: "Automatisch"
         case .manual: "Manuelle Adresse"
         }
     }

@@ -42,10 +42,9 @@ check(ok.level == .good && ok.headline == HomeRules.goodHeadline && ok.items.isE
 check(ok.cards.map(\.id) == ["level_pct", "ec_mS_cm", "water_temp_C", "air_temp_C", "lux"], "Karten ohne pH (Luft und Licht mit Sensor): \(ok.cards.map(\.id))")
 check(card(ok, .levelPct)?.word == "genug" && card(ok, .levelPct)?.valueText == nil, "Wasser genug, ohne Prozentzahl")
 check(card(ok, .levelPct)?.statement == "Der Tank ist gut gefüllt.", "Wasser genug: Aussage statt Zahl")
-check(HomeRules.opensHistory(cardID: "ec_mS_cm") && HomeRules.opensHistory(cardID: "water_temp_C") && HomeRules.opensHistory(cardID: "ph")
+check(HomeRules.opensHistory(cardID: "ec_mS_cm") && HomeRules.opensHistory(cardID: "water_temp_C") && !HomeRules.opensHistory(cardID: "ph")
       && HomeRules.opensHistory(cardID: "air_temp_C") && HomeRules.opensHistory(cardID: "lux")
       && !HomeRules.opensHistory(cardID: "level_pct"), "Q4b: Tippen öffnet Verlauf nur bei Karten mit Kurve")
-check(PhRules.caption(.inRange) == "Der Säuregrad passt." && !PhRules.caption(.tooAcidic).contains("Marker"), "Q4b: pH-Satz kurz")
 check(card(ok, .ecMsCm)?.word == "gut", "Nährstoffe gut")
 check(card(ok, .waterTempC)?.word == "angenehm" && card(ok, .waterTempC)?.valueText == "21 °C", "Wassertemperatur: \(card(ok, .waterTempC)?.valueText ?? "-")")
 check(ok.cards.allSatisfy { $0.level == .good && $0.hint == nil }, "gute Karten ohne Hinweis")
@@ -77,18 +76,18 @@ check(card(sum(floatLow), .levelPct)?.word == "leer", "Schwimmer unten ohne Alar
 
 // 4. Nährstoffe, Temperatur, Licht (Alarme und Grenzwerte)
 var ecLow = healthy(); ecLow.alarms = [alarm("ec_mS_cm_low")]; ecLow.measurements.ecMsCm = 0.5
-check(card(sum(ecLow), .ecMsCm)?.word == "zu wenig Dünger" && card(sum(ecLow), .ecMsCm)?.hint == "Gib etwas Dünger dazu.", "EC zu niedrig")
+check(card(sum(ecLow), .ecMsCm)?.word == "viel zu wenig Dünger" && card(sum(ecLow), .ecMsCm)?.hint?.hasPrefix("Gib Dünger dazu.") == true, "EC zu niedrig")
 var ecHigh = healthy(); ecHigh.alarms = [alarm("ec_mS_cm_high")]; ecHigh.measurements.ecMsCm = 3.5
-check(card(sum(ecHigh), .ecMsCm)?.word == "zu viel Dünger", "EC zu hoch")
+check(card(sum(ecHigh), .ecMsCm)?.word == "viel zu viel Dünger", "EC zu hoch")
 let fixtureAlarm = load(DeviceState.self, "rest/state.json")   // water_temp_C_high, 26,4 °C
 let hot = sum(fixtureAlarm)
 check(card(hot, .waterTempC)?.word == "zu warm" && card(hot, .waterTempC)?.level == .notice, "Wasser zu warm (Fixture)")
 check(hot.level == .notice && hot.headline == "Wassertemperatur: zu warm", "Überschrift zu warm: \(hot.headline)")
 var cold = healthy(); cold.measurements.waterTempC = 5
-check(card(sum(cold), .waterTempC)?.word == "zu kalt", "Wassertemperatur unter Grenzwert ohne Alarm")
+check(card(sum(cold), .waterTempC)?.word == "viel zu kalt", "Wassertemperatur unter Grenzwert ohne Alarm")
 var dark = healthy(); dark.measurements.lux = 10
 check(card(sum(dark), .lux)?.word == "gerade dunkel" && card(sum(dark), .lux)?.level == .good, "Licht 10 lx ohne Alarm: gerade dunkel, kein Problem")
-check(card(ok, .lux)?.word == "hell", "Licht 12000 lx: hell")
+check(card(ok, .lux)?.word == "Licht an", "Licht 12000 lx: Licht an")
 var darkAlarm = healthy(); darkAlarm.measurements.lux = 10; darkAlarm.alarms = [alarm("lux_low")]
 check(card(sum(darkAlarm), .lux)?.word == "zu dunkel", "Licht zu dunkel per Alarm")
 var critTemp = healthy(); critTemp.measurements.waterTempC = 35; critTemp.alarms = [alarm("water_temp_C_high", .critical)]
@@ -119,7 +118,7 @@ check(sum(sensorErrNoCard).headline == "Luft: keine Messung" && sum(sensorErrNoC
 
 // 7. Alarme ohne Karte
 func general(_ code: String, _ sev: Severity = .warning) -> HomeSummary { var s = healthy(); s.alarms = [alarm(code, sev)]; return sum(s) }
-check(general("dosing_limit_reached").headline == "Heute wurde genug Dünger gegeben" && general("dosing_limit_reached").level == .notice, "dosing_limit_reached")
+check(general("dosing_limit_reached").headline == "Genug Dünger gegeben" && general("dosing_limit_reached").level == .settling && general("dosing_limit_reached").mood == .good, "dosing_limit_reached")
 check(general("sd_error").headline.contains("Speicherkarte"), "sd_error")
 check(general("time_not_set").headline == "Die Uhrzeit fehlt", "time_not_set")
 check(general("failsafe_active", .critical).level == .action, "failsafe_active: handeln")
@@ -175,6 +174,10 @@ check(!allTexts.contains { $0.contains("EC") || $0.contains("TDS") || $0.contain
 // 12. Säuregrad (13d): grüner Bereich = ph_guard (Vorrang) oder Grenzwert, Skala, Klartext, Verlauf
 var phState = healthy(); phState.measurements.ph = 6.0; phState.sensorStatus[.ph] = .ok
 let guardBand = PhGuard(min: 5.0, max: 7.0)
+// Dashboard-Kachel: gleicher pH-Bereich wie auf Start (C55, F4), andere Größen behalten ihren Grenzwert.
+check(PhRules.limits(.ph, phGuard: guardBand, threshold: nil) == Threshold(min: 5, max: 7), "Kachel: pH nutzt die Sperrgrenze")
+check(PhRules.limits(.ph, phGuard: nil, threshold: Threshold(min: 5.5, max: 6.5)) == Threshold(min: 5.5, max: 6.5), "Kachel: ohne Sperrgrenze der Grenzwert")
+check(PhRules.limits(.ecMsCm, phGuard: guardBand, threshold: Threshold(min: 1, max: 2)) == Threshold(min: 1, max: 2), "Kachel: andere Größen unverändert")
 func phCard(_ s: DeviceState, guardBand g: PhGuard?) -> HomeCard? {
     card(HomeRules.summary(state: s, thresholds: thresholds, data: .current, phGuard: g), .ph)
 }
@@ -193,26 +196,20 @@ check(PhRules.gauge(value: 2.0, phGuard: nil, threshold: nil)?.position == 0 && 
 check(PhRules.gauge(value: nil, phGuard: guardBand, threshold: nil) == nil && PhRules.gauge(value: .nan, phGuard: guardBand, threshold: nil) == nil, "kein Wert/NaN: keine Skala")
 check(PhRules.gauge(value: 8, phGuard: PhGuard(min: 5, max: nil), threshold: nil)?.bandHi == nil, "offene Seite: kein bandHi")
 check(PhRules.gauge(value: 3, phGuard: guardBand, threshold: nil)?.verdict == .tooAcidic && PhRules.gauge(value: 9.5, phGuard: guardBand, threshold: nil)?.verdict == .tooBasic, "Urteil auch außerhalb der Skala")
-check(PhRules.caption(.tooAcidic).contains("zu sauer") && PhRules.caption(.noRange).contains("basisch"), "Klartext unter der Skala")
 check(PhRules.isInstalled(.ok) && PhRules.isInstalled(.stale) && !PhRules.isInstalled(.notInstalled) && !PhRules.isInstalled(nil) && !PhRules.isInstalled(.unknown), "pH-Sensor vorhanden?")
 check(SimpleHistoryRules.metrics(sensors: nil) == [.ecMsCm, .waterTempC], "Verlauf: ohne Sensorangaben nur die zwei festen Kurven")
 var onlyPh = MetricMap<SensorStatus>(); onlyPh[.ph] = .ok
-check(SimpleHistoryRules.metrics(sensors: onlyPh) == [.ecMsCm, .waterTempC, .ph], "Verlauf: pH als dritte Kurve nur mit Sensor")
-let phTh = SimpleHistoryRules.threshold(for: .ph, thresholds: thresholds, phGuard: guardBand)
-check(phTh?.min == 5.0 && phTh?.max == 7.0 && SimpleHistoryRules.threshold(for: .ecMsCm, thresholds: thresholds, phGuard: guardBand) == thresholds[.ecMsCm], "Verlauf: Band aus ph_guard, andere Kurven unverändert")
-check(SimpleHistoryRules.sentence(for: .ph, verdict: SimpleHistoryRules.verdict(value: 4.2, threshold: phTh)) == "Zuletzt zu sauer." && SimpleHistoryRules.sentence(for: .ph, verdict: .above) == "Zuletzt zu basisch.", "Verlauf: pH-Sätze")
+check(SimpleHistoryRules.metrics(sensors: onlyPh) == [.ecMsCm, .waterTempC], "Verlauf: pH auch mit Sensor nur im Entwicklermodus")
+let phTh = PhRules.limits(.ph, phGuard: guardBand, threshold: thresholds[.ph])
+check(phTh?.min == 5.0 && phTh?.max == 7.0, "pH-Bereich aus ph_guard")
 
-check(SimpleHistoryRules.legend(for: .ecMsCm, comfort: (1.0, 2.4)) == "Grenzen: oben zu viel, unten zu wenig", "Verlauf: Legende Nährstoffe")
-check(SimpleHistoryRules.legend(for: .waterTempC, comfort: (18, 26)) == "Grenzen: oben zu warm, unten zu kalt" && SimpleHistoryRules.legend(for: .ph, comfort: (5.0, 7.0))?.contains("zu basisch") == true, "Verlauf: Legende Temperatur und pH")
-check(SimpleHistoryRules.legend(for: .waterTempC, comfort: (nil, 26)) == "Grenze: darüber ist es zu warm" && SimpleHistoryRules.legend(for: .ecMsCm, comfort: (1.0, nil)) == "Grenze: darunter ist es zu wenig" && SimpleHistoryRules.legend(for: .ecMsCm, comfort: nil) == nil, "Verlauf: Legende mit einer oder ohne Grenze")
-check(SimpleHistoryRules.plainValue(21.4, for: .waterTempC) == "21 °C" && SimpleHistoryRules.plainValue(1.58, for: .ecMsCm).contains("mS/cm"), "Verlauf: Wert in Alltagsschreibweise")
 check(HomeRules.goodHeadline == "Deinen Kräutern geht es gut", "Hauptaussage spricht von Kräutern")
 
 // M2: Klima und Licht sichtbar (nur mit gemeldetem Sensor)
 do {
     let ok = healthy()
     check(card(sum(ok), .airTempC)?.title == "Luft" && card(sum(ok), .airTempC)?.word == "angenehm", "Luft: Karte mit Sensor, angenehm")
-    check(card(sum(ok), .airTempC)?.valueText?.contains("°C") == true && card(sum(ok), .airTempC)?.valueText?.contains("%") == true, "Luft: Wert zeigt Temperatur und Feuchte")
+    check(card(sum(ok), .airTempC)?.valueText?.contains("°C") == true && card(sum(ok), .airTempC)?.valueText?.contains("%") == false, "Luft: nur die Temperatur als Zahl")
     var noAir = healthy(); noAir.sensorStatus[.airTempC] = .notInstalled; noAir.sensorStatus[.airHumidityPct] = .notInstalled
     noAir.measurements.airTempC = nil; noAir.measurements.airHumidityPct = nil
     check(card(sum(noAir), .airTempC) == nil && sum(noAir).level == .good, "Luft nicht verbaut: keine Karte, trotzdem gut")
@@ -234,7 +231,7 @@ do {
     check(card(sum(lightOff), .lux) == nil, "Licht nicht verbaut: keine Karte")
     // Verlauf und Karten bleiben deckungsgleich
     var all = MetricMap<SensorStatus>(); all[.ph] = .ok; all[.airTempC] = .ok; all[.airHumidityPct] = .ok; all[.lux] = .ok
-    check(SimpleHistoryRules.metrics(sensors: all) == [.ecMsCm, .waterTempC, .ph, .airTempC, .airHumidityPct, .lux], "Verlauf: alle Kurven mit allen Sensoren")
+    check(SimpleHistoryRules.metrics(sensors: all) == [.ecMsCm, .waterTempC, .airTempC, .airHumidityPct, .lux], "Verlauf: alle Diagramme mit allen Sensoren, ohne pH")
     var climateOnly = MetricMap<SensorStatus>(); climateOnly[.airTempC] = .ok; climateOnly[.airHumidityPct] = .ok; climateOnly[.lux] = .notInstalled
     check(SimpleHistoryRules.metrics(sensors: climateOnly) == [.ecMsCm, .waterTempC, .airTempC, .airHumidityPct], "Verlauf: Licht nicht verbaut, keine Lichtkurve")
     for m in SimpleHistoryRules.metrics(sensors: all) {
@@ -242,23 +239,190 @@ do {
         check(HomeRules.opensHistory(cardID: cardID), "Karte \(cardID) öffnet den Verlauf (\(m.rawValue) hat eine Kurve)")
     }
     check(!HomeRules.opensHistory(cardID: Metric.levelPct.rawValue), "Wasser hat keine Kurve")
-    check(SimpleHistoryRules.sentence(for: .airHumidityPct, verdict: .below) == "Zuletzt zu trocken." && SimpleHistoryRules.sentence(for: .lux, verdict: .below) == "Zuletzt zu dunkel.", "Verlauf: Sätze für Luft und Licht")
-    check(SimpleHistoryRules.legend(for: .airHumidityPct, comfort: (30, 85)) == "Grenzen: oben zu feucht, unten zu trocken", "Verlauf: Legende Luftfeuchte")
-    check(SimpleHistoryRules.plainValue(21.4, for: .airTempC) == "21 °C", "Verlauf: Lufttemperatur ohne Nachkommastelle")
 }
 
-// R1: „Stand vor X Min“
+// C06: ehrliche Anzeigen
+do {
+    var paused = healthy(); paused.actuators.circulation.on = false; paused.actuators.circulation.mode = .off; paused.actuators.circulation.reason = .manual
+    check(sum(paused).level != .good && sum(paused).headline.contains("Pumpe"), "Pumpe aus: Start nicht grün: \(sum(paused).headline)")
+    var broken = healthy(); broken.sensorStatus[.levelPct] = .error; broken.measurements.levelPct = nil
+    check(sum(broken).headline == "Wasser: keine Messung" && sum(broken).level != .good, "Füllstand error: \(sum(broken).headline)")
+    var old = healthy(); old.sensorStatus[.levelPct] = .stale
+    check(card(sum(old), .levelPct)?.word == "nicht aktuell" && sum(old).level != .good, "Füllstand stale: \(card(sum(old), .levelPct)?.word ?? "-")")
+    var dryRun = healthy(); dryRun.actuators.circulation.on = false; dryRun.actuators.circulation.reason = .dryRunProtection
+    check(sum(dryRun).headline == "Bitte Wasser nachfüllen" && sum(dryRun).level == .action, "Trockenlaufschutz: \(sum(dryRun).headline)")
+    var both = broken; both.actuators.circulation.on = false; both.actuators.circulation.reason = .dryRunProtection
+    check(sum(both).headline == "Wasserstand unklar: Die Pumpe ist aus" && sum(both).level == .action && sum(both).items.count == 1, "Füllstand unklar, Pumpe aus: \(sum(both).headline) \(sum(both).items.count)")
+    var blocked = healthy(); blocked.autoDosing = AutoDosingState(state: .blocked, reason: .dailyLimit, nextCheckUtc: nil, lastDoseUtc: nil, dosedTodayMl: 5)
+    check(sum(blocked).level == .settling && sum(blocked).mood == .good && sum(blocked).headline == "Genug Dünger für heute", "Düngen gesperrt: \(sum(blocked).headline)")
+    let incomplete = AutoDosingSettings(enabled: true)
+    let setup = HomeRules.summary(state: healthy(), thresholds: thresholds, data: .current, dosing: incomplete)
+    check(setup.level != .good && setup.headline.contains("nicht eingerichtet"), "Automatik ohne Werte: Start nicht grün: \(setup.headline)")
+    var failsafe = healthy(); failsafe.alarms = [alarm("failsafe_active", .critical)]
+    check(!(sum(failsafe).headline + (sum(failsafe).hint ?? "")).contains("abgeschaltet"), "Sicherheitsmodus auf Start: \(sum(failsafe).headline)")
+}
+
+// C63: „Jetzt handeln“ nie ohne Knopf
+do {
+    func red(_ what: String, _ code: String?, _ change: (inout DeviceState) -> Void) {
+        var s = healthy(); change(&s)
+        let result = sum(s)
+        check(result.level == .action && result.action != nil, "\(what): rot mit Knopf (\(result.level), \(String(describing: result.action)))")
+        if let code { check(result.action == .alarmHelp(code), "\(what): Hilfe zu \(code), nicht \(String(describing: result.action))") }
+        check(sum(s, data: .offline).action == nil, "\(what): ohne Verbindung kein Knopf")
+    }
+    red("Tank leer", "level_empty") { $0.measurements.levelPct = 0; $0.alarms = [alarm("level_empty", .critical)] }
+    red("Trockenlaufschutz", "level_empty") { $0.actuators.circulation.on = false; $0.actuators.circulation.reason = .dryRunProtection }
+    red("Wasserstand unklar", "sensor_error:level_pct") {
+        $0.sensorStatus[.levelPct] = .error; $0.measurements.levelPct = nil
+        $0.actuators.circulation.on = false; $0.actuators.circulation.reason = .dryRunProtection
+    }
+    red("Wasser kritisch warm", "water_temp_c_high") { $0.alarms = [alarm("water_temp_c_high", .critical)] }
+    red("Luft kritisch feucht", "air_humidity_pct_high") { $0.sensorStatus[.airTempC] = .ok; $0.sensorStatus[.airHumidityPct] = .ok
+        $0.measurements.airTempC = 22; $0.measurements.airHumidityPct = 60; $0.alarms = [alarm("air_humidity_pct_high", .critical)] }
+    red("unbekannte Warnung", "neu") { $0.alarms = [alarm("neu", .critical)] }
+    red("Säuregrad sperrt Düngen", nil) { $0.autoDosing = AutoDosingState(state: .blocked, reason: .phOutOfRange, nextCheckUtc: nil, lastDoseUtc: nil, dosedTodayMl: 0) }
+}
+
+// R1: „Stand vor X Minuten“
 do {
     let now = Date(timeIntervalSince1970: 1_800_000_000)
     check(HomeRules.staleText(since: nil, now: now) == nil, "Stand: nie Daten → nil")
     check(HomeRules.staleText(since: now.addingTimeInterval(-20), now: now) == "Stand von gerade eben", "Stand: 20 s")
     check(HomeRules.staleText(since: now.addingTimeInterval(5), now: now) == "Stand von gerade eben", "Stand: Zukunft wird geklemmt")
-    check(HomeRules.staleText(since: now.addingTimeInterval(-60), now: now) == "Stand vor 1 Min", "Stand: 60 s")
-    check(HomeRules.staleText(since: now.addingTimeInterval(-185), now: now) == "Stand vor 3 Min", "Stand: 185 s")
-    check(HomeRules.staleText(since: now.addingTimeInterval(-3_600), now: now) == "Stand vor 1 Std", "Stand: 1 Std")
-    check(HomeRules.staleText(since: now.addingTimeInterval(-5 * 3_600 - 59), now: now) == "Stand vor 5 Std", "Stand: 5 Std")
+    check(HomeRules.staleText(since: now.addingTimeInterval(-60), now: now) == "Stand vor 1 Minute", "Stand: 60 s")
+    check(HomeRules.staleText(since: now.addingTimeInterval(-185), now: now) == "Stand vor 3 Minuten", "Stand: 185 s")
+    check(HomeRules.staleText(since: now.addingTimeInterval(-3_600), now: now) == "Stand vor 1 Stunde", "Stand: 1 Std")
+    check(HomeRules.staleText(since: now.addingTimeInterval(-5 * 3_600 - 59), now: now) == "Stand vor 5 Stunden", "Stand: 5 Std")
     check(HomeRules.staleText(since: now.addingTimeInterval(-86_400), now: now) == "Stand vor 1 Tag", "Stand: 1 Tag")
     check(HomeRules.staleText(since: now.addingTimeInterval(-3 * 86_400), now: now) == "Stand vor 3 Tagen", "Stand: 3 Tage")
+}
+
+// C49: Stufe „Regelt sich selbst“, Knopf auf der Bühne, Werte-Übersicht
+do {
+    check([HomeLevel.action, .good, .notice, .settling, .unknown].sorted() == [.good, .settling, .unknown, .notice, .action], "Rangfolge der Stufen")
+    check(HomeRules.shown(.settling, data: .offline) == .unknown, "ohne Verbindung wird „regelt sich“ zu unbekannt")
+    var mixed = healthy(); mixed.alarms = [alarm("dosing_limit_reached"), alarm("ec_mS_cm_low")]; mixed.measurements.ecMsCm = 0.5
+    check(sum(mixed).level > .settling && sum(mixed).headline != "Genug Dünger gegeben", "echter Hinweis steht vor „regelt sich“: \(sum(mixed).headline)")
+    for reason in [AutoDosingBlockReason.wifiLost, .rateLimit, .dailyLimit, .notCalibrated, .pumpOff, .unknown] {
+        var s = healthy(); s.autoDosing = AutoDosingState(state: .blocked, reason: reason, nextCheckUtc: nil, lastDoseUtc: nil, dosedTodayMl: 0)
+        check(sum(s).level == ([.wifiLost, .rateLimit, .dailyLimit].contains(reason) ? .settling : .notice), "Stufe bei \(reason)")
+        check(sum(s).isSetup == (reason == .notCalibrated) && (sum(s).action == .blockHelp(.notCalibrated)) == (reason == .notCalibrated), "Einmessen ist Einrichtung mit Hilfe-Knopf: \(reason)")
+        check(reason == .dailyLimit || !AutoDosingRules.shortTitle(reason).contains("heute"), "„für heute“ nur bei der Tagesgrenze: \(reason)")
+    }
+    var paused = healthy(); paused.actuators.circulation.mode = .off; paused.actuators.circulation.on = false; paused.actuators.circulation.reason = .manual
+    check(sum(paused).action == .resumePump && sum(paused).mood == .notice, "Pause: Knopf „Weiter gießen“")
+    check(sum(paused, data: .offline).action == nil, "ohne Verbindung kein Knopf, der nichts erreicht")
+    check(card(sum(healthy(), data: .offline), .levelPct)?.statement == "Der Tank war zuletzt gut gefüllt.", "ohne Verbindung keine Aussage über jetzt")
+
+    var noLevel = healthy(); noLevel.sensorStatus[.levelPct] = .error
+    check(card(sum(noLevel), .levelPct)?.hint?.contains("läuft trotzdem") == false, "Füllstand gestört: nicht „läuft trotzdem weiter“")
+
+    let calm = sum(healthy())
+    check(HomeRules.attention(calm.cards).isEmpty && HomeRules.attention(sum(healthy(), data: .offline).cards).isEmpty, "Übersicht: nichts Auffälliges, auch nicht nur wegen fehlender Verbindung")
+    var two = healthy(); two.measurements.waterTempC = 30; two.alarms = [alarm("water_temp_C_high")]; two.measurements.levelPct = 0; two.alarms.append(alarm("level_empty", .critical))
+    check(HomeRules.attention(sum(two).cards).map(\.id) == ["level_pct", "water_temp_C"], "Auffälliges zuerst: \(HomeRules.attention(sum(two).cards).map(\.id))")
+
+    // C61: Ringe in der Karte auf der Bühne
+    func peek(_ s: DeviceState, data: DataStatus = .current, th: MetricMap<Threshold>? = thresholds, limit: Int = 4) -> [PeekValue] {
+        HomeRules.peek(sum(s, data: data, th: th).cards, limit: limit) { HomeRules.gauge(for: $0, state: s, thresholds: th, phGuard: nil) }
+    }
+    let rings = peek(healthy())
+    check(rings.map(\.id).prefix(3) == ["level_pct", "ec_mS_cm", "water_temp_C"] && rings.map(\.text).prefix(3) == ["genug", "gut", "21 °C"], "Ringe: \(rings.map(\.text))")
+    check(rings.count <= 4 && peek(healthy(), limit: 2).map(\.id) == ["level_pct", "ec_mS_cm"], "Ringe: höchstens vier, bei größter Schrift zwei")
+    check(peek(two).map(\.text).prefix(3) == ["leer", "zu warm", "gut"], "Ringe: Auffälliges zuerst: \(peek(two).map(\.text))")
+    check(peek(two, limit: 2).allSatisfy { $0.level > .unknown }, "Ringe: auch bei größter Schrift Auffälliges zuerst")
+    var few = healthy(); for m in [Metric.levelPct, .airTempC, .airHumidityPct, .lux] { few.sensorStatus[m] = .notInstalled }
+    check(peek(few).map(\.id) == ["ec_mS_cm", "water_temp_C"], "Ringe: fehlender Sensor fehlt: \(peek(few).map(\.id))")
+    var climate = healthy(); climate.measurements.airTempC = 22; climate.measurements.airHumidityPct = 50
+    climate.sensorStatus[.airTempC] = .ok; climate.sensorStatus[.airHumidityPct] = .ok
+    check(peek(climate).last?.id == "air_temp_C" && peek(climate).last?.text == "22 °C", "Ringe: vierter ist Luft: \(peek(climate).map(\.text))")
+    for m in [Metric.airTempC, .airHumidityPct] { climate.sensorStatus[m] = .notInstalled }
+    check(peek(climate).last?.id == "lux", "Ringe: ohne Klimasensor ist der vierte Licht")
+    // Füllung nur aus dem, was das Gerät belegt
+    check(rings[0].fill == 1 && rings[0].bandLo == nil && peek(two)[0].fill == 0, "Ring Wasser: voll oder leer, kein Zwischenstand")
+    for level in [1.0, 40, 78, 100] { var s = healthy(); s.measurements.levelPct = level; check([0, 1].contains(peek(s).first { $0.id == "level_pct" }?.fill), "Ring Wasser bei \(level) %") }
+    check(rings[2].fill == 0.5 && rings[2].bandLo == 0.25 && rings[2].bandHi == 0.75, "Ring Wassertemperatur: 21 °C mitten im guten Bereich")
+    check(peek(healthy(), th: nil).dropFirst().allSatisfy { $0.fill == nil && $0.bandLo == nil }, "Ringe ohne Grenzen: nur die Spur")
+    check(peek(noLevel).first?.text == "unklar" && peek(noLevel).first?.fill == nil, "Ring ohne Messung: „unklar“ und leer")
+    let past = peek(healthy(), data: .offline)
+    check(past.allSatisfy { $0.level == .unknown && !$0.text.contains("zuletzt") } && past.first?.fill == 1, "Ringe: alter Stand nie grün, kurz")
+    check((peek(two) + past + peek(noLevel)).allSatisfy { $0.text.count <= 14 }, "Ringe: Texte bleiben kurz")
+    check(rings.map(\.title).contains("Wassertemperatur"), "Ringe: voller Name für VoiceOver")
+
+    // C61: Satz unter „Werte“
+    func line(_ s: DeviceState, _ data: DataStatus = .current) -> CareLine { HomeRules.valuesLine(sum(s, data: data).cards, data: data) }
+    check(line(healthy()).level == .good && line(healthy()).word == "Alle Werte gut", "Werte: alles gut")
+    check(DataStatus.allCases.filter { $0 != .current }.allSatisfy { line(healthy(), $0).level == .unknown }, "Werte: alter Stand nie grün")
+    check(line(two).level == .action && line(two).word == "2 Werte", "Werte: zählt Auffälliges: \(line(two).word)")
+    check(line(noLevel).level == .notice && line(noLevel).word == "Ein Wert", "Werte: ein Sensor ohne Messung")
+    check(HomeRules.valuesLine([], data: .current).level == .unknown, "Werte: ohne Karten kein Urteil")
+
+    // C61: ohne aktiven Zeitplan ist Start nicht „gut“
+    func planned(_ s: DeviceState, _ list: [CirculationSchedule]?, _ data: DataStatus = .current) -> HomeSummary {
+        HomeRules.summary(state: s, thresholds: thresholds, data: data, schedules: list)
+    }
+    var auto = healthy(); auto.actuators.circulation.mode = .auto; auto.actuators.circulation.on = false; auto.actuators.circulation.reason = .schedule
+    var off = settings.schedules.circulation; for i in off.indices { off[i].enabled = false }
+    for list in [[], off] {
+        let s = planned(auto, list)
+        check(s.level == .notice && s.headline == "Kein Zeitplan aktiv" && s.action == .choosePlan && !s.isSetup, "ohne Zeitplan: \(s.headline)")
+        check(CareRules.planLine(circulation: auto.actuators.circulation, schedules: list, data: .current).level == s.level, "Start und Pflege gleich")
+    }
+    var on = off; if on.isEmpty { check(false, "Fixture ohne Zeitplan") } else { on[0].enabled = true }
+    check(planned(auto, on).level == .good && planned(auto, nil).level == .good, "mit Zeitplan oder nicht geladen: kein Hinweis")
+    var halted = auto; halted.actuators.circulation.mode = .off; halted.actuators.circulation.reason = .manual
+    check(planned(halted, []).action == .resumePump && planned(halted, []).items.count == 1, "pausiert: nur ein Punkt")
+    check(planned(auto, [], .offline).action == nil, "ohne Verbindung kein Knopf")
+
+    func bar(_ s: DeviceState, _ m: Metric, _ th: MetricMap<Threshold>? = thresholds) -> RangeGauge? {
+        sum(s).cards.first { $0.id == m.rawValue }.flatMap { HomeRules.gauge(for: $0, state: s, thresholds: th, phGuard: nil) }
+    }
+    check(bar(healthy(), .waterTempC)?.position == 0.5 && bar(healthy(), .waterTempC)?.contains == true, "Balken: 21 °C liegt mitten in 16 bis 26 °C")
+    check(bar(healthy(), .levelPct) == nil && bar(healthy(), .lux) == nil && bar(healthy(), .waterTempC, nil) == nil, "Balken nur mit beiden Grenzen vom Gerät")
+    check(bar(two, .waterTempC)?.contains == false && bar(two, .waterTempC)?.position ?? 0 <= 1, "Balken: zu warm liegt außerhalb")
+    var humid = healthy(); humid.measurements.airHumidityPct = 95; humid.alarms = [alarm("air_humidity_pct_high")]
+    check(bar(humid, .airTempC) == nil, "Luft zu feucht: kein grüner Temperatur-Balken")
+    check(RangeGauge(value: 5, threshold: Threshold(min: 5, max: 5)) == nil && RangeGauge(value: 5, threshold: Threshold(min: 1, max: nil)) == nil, "Balken: unbrauchbare Grenzen")
+}
+
+// C58: Ampel (Entscheidung Noah 2026-12-23). Gelb = außerhalb, Rot = mehr als die halbe Breite außerhalb oder über dem Messbereich.
+do {
+    typealias Side = ValueRules.Side
+    func light(_ v: Double, _ m: Metric, _ lo: Double?, _ hi: Double?, out: Bool = false) -> HomeLevel {
+        ValueRules.verdict(v, for: m, threshold: Threshold(min: lo, max: hi), outOfRange: out).level
+    }
+    let water: [(Double, HomeLevel)] = [(16, .good), (26, .good), (15.9, .notice), (26.1, .notice), (11, .notice), (31, .notice), (10.9, .action), (31.1, .action)]
+    for (v, level) in water { check(light(v, .waterTempC, 16, 26) == level, "Ampel Wasser \(v): \(light(v, .waterTempC, 16, 26))") }
+    let ec: [(Double, HomeLevel)] = [(1.0, .good), (1.8, .good), (0.7, .notice), (0.5, .action), (1.9, .notice), (1.99, .notice), (2.0, .action)]
+    for (v, level) in ec { check(light(v, .ecMsCm, 1.0, 1.8) == level, "Ampel Nährstoffe \(v): \(light(v, .ecMsCm, 1.0, 1.8))") }
+    check(light(100, .waterTempC, nil, 26) == .notice && light(-50, .waterTempC, 16, nil) == .notice, "Nur eine Grenze: höchstens gelb")
+    check(light(5, .waterTempC, 16, nil, out: true) == .action, "Über dem Messbereich: rot")
+    check(light(100_000, .lux, 1000, 2000, out: true) == .notice && light(0, .lux, 5000, 6000) == .notice, "Licht nie rot")
+    check(light(21, .waterTempC, nil, nil) == .unknown && ValueRules.verdict(21, for: .waterTempC, threshold: nil).level == .unknown, "Ohne Grenzen kein Urteil")
+    check(light(.nan, .waterTempC, 16, 26) == .unknown, "NaN: kein Urteil")
+    check(light(30, .waterTempC, 20, 20) == .notice, "Bereich ohne Breite: höchstens gelb")
+
+    // Worte
+    func word(_ v: Double, _ m: Metric, _ lo: Double?, _ hi: Double?) -> String { ValueRules.word(for: m, ValueRules.verdict(v, for: m, threshold: Threshold(min: lo, max: hi))) }
+    check(word(1.4, .ecMsCm, 1, 1.8) == "gut" && word(1.9, .ecMsCm, 1, 1.8) == "zu viel Dünger" && word(2, .ecMsCm, 1, 1.8) == "viel zu viel Dünger", "Worte Nährstoffe")
+    check(word(10, .waterTempC, 16, 26) == "viel zu kalt" && word(20, .airHumidityPct, 30, 85) == "zu trocken" && word(50, .airHumidityPct, 30, 85) == "angenehm", "Worte Temperatur und Feuchte")
+    // Wort statt Zahl mit Einheit
+    for m in Metric.allCases {
+        let text = ValueRules.reading(1.5, for: m, threshold: Threshold(min: 1, max: 1.8))
+        check(m == .waterTempC || m == .airTempC ? text == "2 °C" : !text.contains(where: \.isNumber) && !text.contains("%"), "Ohne Einheit: \(m) \(text)")
+    }
+    check(ValueRules.reading(5, for: .lux, threshold: nil) == "dunkel" && ValueRules.reading(9000, for: .lux, threshold: nil) == "hell", "Licht ohne Grenzen nur beschrieben")
+
+    // Start: dieselbe Ampel
+    var hot = healthy(); hot.measurements.waterTempC = 60
+    check(card(sum(hot), .waterTempC)?.level == .action && sum(hot).headline == "Wassertemperatur: viel zu warm" && sum(hot).level == .action, "Start rot: \(sum(hot).headline)")
+    hot.sensorStatus[.waterTempC] = .stale
+    check(card(sum(hot), .waterTempC)?.level == .notice && card(sum(hot), .waterTempC)?.word == "zu warm", "Alter Wert wird nicht rot")
+    var over = healthy(); over.measurements.ecMsCm = 2.0; over.sensorStatus[.ecMsCm] = .outOfRange; over.alarms = [alarm("ec_mS_cm_high")]
+    check(card(sum(over), .ecMsCm)?.word == "viel zu viel Dünger" && card(sum(over), .ecMsCm)?.level == .action, "EC über Messbereich: rot, auch wenn der Alarm nur warnt")
+    check(card(sum(healthy()), .ecMsCm)?.valueText == nil && card(sum(healthy()), .lux)?.valueText == nil, "Start ohne mS/cm und lx")
+    check(sum(hot, data: .offline).cards.allSatisfy { $0.level != .good }, "Ohne Verbindung nie grün")
 }
 
 print("\(checks - failures) von \(checks) Prüfungen ok")

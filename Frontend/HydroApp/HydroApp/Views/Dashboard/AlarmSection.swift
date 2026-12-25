@@ -18,9 +18,9 @@ struct AlarmSection: View {
 
     private func tint(_ severity: Severity) -> Color {
         switch severity {
-        case .critical: .red
-        case .warning, .unknown: .orange
-        case .info: .blue
+        case .critical: HydroColors.alert
+        case .warning, .unknown: HydroColors.sunText
+        case .info: HydroColors.water
         }
     }
 
@@ -51,14 +51,14 @@ struct AlarmSection: View {
                         Image(systemName: symbol(alarm.severity)).foregroundStyle(tint(alarm.severity))
                         VStack(alignment: .leading, spacing: 2) {
                             Text(AlarmText.title(for: alarm.code)).font(.subheadline.weight(.semibold))
-                            Text(detail(alarm)).font(.caption).foregroundStyle(.secondary)
+                            Text(detail(alarm)).font(.caption).foregroundStyle(HydroColors.inkSecondary)
                         }
                         Spacer(minLength: 0)
                     }
                     .accessibilityElement(children: .combine)
                 }
             }
-            .cardBackground(tint: sorted.contains { $0.severity == .critical } ? .red : .orange)
+            .cardBackground(tint: sorted.contains { $0.severity == .critical } ? HydroColors.alert : HydroColors.sunText)
         }
     }
 }

@@ -6,6 +6,7 @@ FRONTEND="$(cd "$(dirname "$0")/.." && pwd)"
 ASSETS="$FRONTEND/HydroApp/HydroApp/Assets.xcassets"
 OUT="$(mktemp -d)/contrast-tests"
 
-swiftc -swift-version 5 -o "$OUT" "$FRONTEND/Tests/ContrastTests/main.swift" 2>&1 | grep -E "error|warning" | head -40 || true
+source "$FRONTEND/Tests/Support/swift-flags.sh"
+swiftc "${SWIFT_FLAGS[@]}" -o "$OUT" "$FRONTEND/Tests/ContrastTests/main.swift" 2>&1 | grep -E "error|warning" | head -40 || true
 
-"$OUT" "$ASSETS"
+"$OUT" "$ASSETS" "$FRONTEND/HydroApp/HydroApp"

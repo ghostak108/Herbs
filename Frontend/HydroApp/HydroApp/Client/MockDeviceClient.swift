@@ -20,8 +20,15 @@ nonisolated enum MockFault: Hashable, Sendable {
     case staleSensor(Metric)
     /// pH weicht stark ab (Platzhalter +2), sodass er außerhalb von `ph_guard` liegt.
     case phOutOfRange
-    /// Kritischer Alarm `failsafe_active` ohne Failsafe-Modus (sperrt die Auto-Düngung).
+    /// Uhrzeit ungültig: `mode: failsafe` mit Notrhythmus, Alarme `failsafe_active` und `time_not_set`, keine Dosis.
+    /// Die Zeitstempel laufen vereinfacht mit der echten Uhr weiter (Gerät: 1970 plus Betriebszeit).
     case criticalAlarm
+    /// WLAN länger als 10 min weg: geplante und automatische Dosen ruhen. REST bleibt im Mock erreichbar.
+    case wifiLost
+    /// EC-Sonde abgezogen oder trocken: gemessen wird 0, gemeldet `error` ohne Wert.
+    case ecNearZero
+    /// EC über dem Messbereich: Status `out_of_range`, der Wert bleibt stehen.
+    case ecOverRange
     /// Erzwingt die Sperre der Auto-Düngung mit diesem Grund (nur zum Ansehen aller Texte im Simulator).
     case forcedBlock(AutoDosingBlockReason)
 }
@@ -29,14 +36,16 @@ nonisolated enum MockFault: Hashable, Sendable {
 /// Platzhalter des Mocks für die Auto-Düngung: **nicht gemessen, nicht festgelegt** (API.md Abschnitt 11).
 /// Sie dienen nur dazu, den Regelkreis im Simulator und in Tests zu zeigen.
 nonisolated enum MockAutoDosingPlaceholders {
-    /// Einstellungen für Vorschau und Tests (Ziel liegt über dem Mock-EC von ca. 1,6 mS/cm, damit gedüngt wird).
-    static let settings = AutoDosingSettings(enabled: true, targetEcMsCm: 1.8, bandMsCm: 0.1, doseMl: 1.0,
+    /// Einstellungen für Vorschau und Tests. Das Ziel liegt wie in den Fixtures unter der EC-Grenze von 1,8 mS/cm.
+    static let settings = AutoDosingSettings(enabled: true, targetEcMsCm: 1.3, bandMsCm: 0.1, doseMl: 0.5,
                                               mixWaitS: 120, maxDosesPerHour: 6, maxMlPerDay: 20)
     static let phGuard = PhGuard(min: 5.0, max: 7.0)
-    /// EC-Anstieg je ml Dünger und Abklingzeit (Mock-Annahmen).
-    static let ecPerMl = 0.05
+    /// EC-Anstieg je ml Dünger (gerechnet für 1,0 l: ca. 0,22 bis 1,2, hier das untere Ende) und Abklingzeit (Annahme).
+    static let ecPerMl = 0.22
     static let decayS = 6.0 * 3600
     static let phBase = 6.0
+    /// Mischzeit, wenn `auto_dosing.mix_wait_s` fehlt (im Vertrag offen).
+    static let defaultMixWaitS = 120
 }
 
 /// Simuliertes Gerät. Messwerte sind deterministische Funktionen der Zeit (Tag/Nacht, Drift), damit
@@ -55,6 +64,9 @@ actor MockDeviceClient: DeviceClient {
     private var faults: Set<MockFault> = []
     private var store: DeviceSettings
     private var circulationMode: CirculationMode = .auto
+    /// Ende der Pause von Hand (`mode: off`).
+    private var pauseEnd: Date?
+    private var failsafeActive = false
     private var circulation = Circulation(on: false, mode: .auto, reason: .schedule, sinceUtc: .distantPast)
     private var job: Job?
     private var doseLog: [DoseEntry] = []
@@ -65,6 +77,7 @@ actor MockDeviceClient: DeviceClient {
     private var eventLog: [DeviceEvent] = []
     private var activeAlarms: [String: Alarm] = [:]
     private var pinAttempts = 0
+    private var pinLockedUntil: Date?
     private let bootDate: Date
     private var phInstalled = false
     /// API v1.4: BME280 (Temperatur, Feuchte, Luftdruck) verbaut (Standard ja) und Ultraschall-Wasserstand (Standard nein, optional).
@@ -72,22 +85,34 @@ actor MockDeviceClient: DeviceClient {
     private var luxInstalled = true
     private var waterLevelInstalled = false
     private var lastAutoDoseEnd: Date?
+    /// Pumpenlaufzeit seit der letzten Dosis (Mischzeit) und Zeitpunkt, bis zu dem sie gezählt ist.
+    private var mixedS: Double?
+    private var mixCountedTo: Date?
+    /// Tag der letzten Ausführung je Dosierzeile: höchstens einmal je Kalendertag, auch wenn abgelehnt.
+    private var scheduleRunDay: [String: Date] = [:]
     private var autoDoseEnds: [Date] = []
     private var autoDecision: AutoDosingDecision?
     private var lastBlockReason: AutoDosingBlockReason?
 
+    private enum DoseSource: String { case app, schedule, calibration, auto }
+
     private struct Job {
         var id: String
-        var isCalibration: Bool
+        var source: DoseSource
         var start: Date
         var end: Date
+        /// Vorab gebuchte Menge; beim Kalibrierlauf aus den Schritten gerechnet.
         var volumeMl: Double
-        var isAuto = false
+        var isCalibration: Bool { source == .calibration }
     }
 
     private struct DoseEntry {
         var end: Date
         var ml: Double
+        /// Kalibrierläufe zählen in die Tagesmenge, nicht in die Stundenmenge.
+        var isCalibration = false
+        /// Erfundene Vorgeschichte: Ihre Wirkung steckt schon im EC-Rohsignal.
+        var isSeeded = false
     }
 
     init(clock: @escaping @Sendable () -> Date = { Date() },
@@ -172,11 +197,18 @@ actor MockDeviceClient: DeviceClient {
 
     func pair(pin: String, clientName: String) async throws -> PairResponse {
         try await prepare()
-        if pinAttempts >= 5 {
-            throw DeviceError.api(429, "too_many_attempts", message: "PIN gesperrt.", details: ["retry_after_s": .number(30)])
+        let now = clock()
+        if let until = pinLockedUntil {
+            if now < until {
+                throw DeviceError.api(429, "too_many_attempts", message: "PIN gesperrt.",
+                                      details: ["retry_after_s": .number(until.timeIntervalSince(now).rounded(.up))])
+            }
+            pinLockedUntil = nil
+            pinAttempts = 0
         }
         guard pin == "483920" else {
             pinAttempts += 1
+            if pinAttempts >= 5 { pinLockedUntil = now.addingTimeInterval(30) }
             throw DeviceError.api(401, "invalid_pin", message: "Falsche PIN.")
         }
         pinAttempts = 0
@@ -207,7 +239,7 @@ actor MockDeviceClient: DeviceClient {
         var res = roundUp(max(resolution ?? Int((span / 500).rounded(.up)), interval))
         if span / Double(res) > 1000 { res = roundUp(Int((span / 1000).rounded(.up))) }
 
-        let requested = fields ?? Metric.allCases.filter { $0 != .ph && $0 != .airPressureHpa && $0 != .waterLevelPct }
+        let requested = fields ?? Metric.allCases.filter { isInstalled($0) }
         let count = Int((span / Double(res)).rounded(.up))
         var points: [HistoryPoint] = []
         points.reserveCapacity(count)
@@ -271,6 +303,10 @@ actor MockDeviceClient: DeviceClient {
         if accepted.dosing.stepsPerMl != store.dosing.stepsPerMl, accepted.dosing.calibrationSource != nil {
             let isFactory = accepted.dosing.factoryStepsPerMl == accepted.dosing.stepsPerMl
             accepted.dosing.calibrationSource = isFactory ? .factory : .user
+            // v1.5: Der Name fällt auf den Werksnamen zurück, außer derselbe PUT nennt einen.
+            var namesFertilizer = false
+            if case .object(let d)? = patch.changes["dosing"] { namesFertilizer = d["fertilizer_name"] != nil }
+            if !namesFertilizer { accepted.dosing.fertilizerName = MockDeviceClient.factoryFertilizerName }
         }
         accepted.settingsRev = store.settingsRev + 1
         store = accepted
@@ -288,22 +324,26 @@ actor MockDeviceClient: DeviceClient {
         let response: ControlResponse
         switch request.command {
         case .circulationSet(let mode):
-            if mode == .on, levelIsEmpty(now) {
-                throw DeviceError.api(409, "dry_run_protection", message: "Tank leer, Pumpe gesperrt.")
+            if mode == .on, levelBlocksPump(now) {
+                throw DeviceError.api(409, "dry_run_protection", message: "Tank leer oder Füllstand unklar, Pumpe gesperrt.")
+            }
+            let pause = request.durationS ?? 3600
+            if mode == .off, !(1...14_400).contains(pause) {
+                throw DeviceError.api(422, "validation_failed", message: "Die Pause muss zwischen 1 s und 4 h liegen.",
+                                      details: ["field": .string("duration_s"), "min": .number(1), "max": .number(14_400)])
             }
             circulationMode = mode == .on ? .on : (mode == .off ? .off : .auto)
+            pauseEnd = mode == .off ? now.addingTimeInterval(Double(pause)) : nil
+            abortIfUnsafe(now)
             updateCirculation(now: now, silent: false)
             response = ControlResponse(requestId: request.requestId, accepted: true,
-                                       circulation: CirculationAck(on: circulation.on, mode: circulation.mode))
+                                       circulation: CirculationAck(on: circulation.on, mode: circulation.mode, remainingS: remainingPause(now)))
 
         case .dosingStart(let ml):
             try validateDosing(volumeMl: ml, now: now)
-            jobCounter += 1
-            let duration = pumpSeconds(forMl: ml)
-            let id = String(format: "d-%04d", jobCounter)
-            job = Job(id: id, isCalibration: false, start: now, end: now.addingTimeInterval(duration), volumeMl: ml)
-            appendEvent("dosing_started", at: now, ["job_id": .string(id), "volume_ml": .number(ml), "source": .string("app")])
-            response = ControlResponse(requestId: request.requestId, accepted: true, jobId: id, volumeMl: ml, estimatedDurationS: duration)
+            let started = startJob(.app, ml: ml, seconds: pumpSeconds(forMl: ml), at: now)
+            response = ControlResponse(requestId: request.requestId, accepted: true, jobId: started.id, volumeMl: ml,
+                                       estimatedDurationS: started.end.timeIntervalSince(now))
 
         case .dosingStop:
             // Ohne laufenden Job kein Fehler, sondern idempotent 200 mit dosed_ml 0 (API.md Abschnitt 6).
@@ -311,10 +351,7 @@ actor MockDeviceClient: DeviceClient {
                 response = ControlResponse(requestId: request.requestId, accepted: true, dosedMl: 0)
                 break
             }
-            let elapsed = max(0, min(now.timeIntervalSince(running.start), running.end.timeIntervalSince(running.start)))
-            let fraction = elapsed / max(running.end.timeIntervalSince(running.start), 0.001)
-            let dosed = running.isCalibration ? 0 : (running.volumeMl * fraction * 10).rounded() / 10
-            finishJob(running, dosedMl: dosed, aborted: true, at: now)
+            let dosed = abort(running, reason: "user", at: now)
             response = ControlResponse(requestId: request.requestId, accepted: true, dosedMl: dosed)
 
         case .dosingCalibrate(let steps):
@@ -322,14 +359,13 @@ actor MockDeviceClient: DeviceClient {
                 throw DeviceError.api(422, "validation_failed", message: "Schrittzahl außerhalb des erlaubten Bereichs.",
                                       details: ["field": .string("steps"), "max": .number(Double(store.hardLimits.maxCalibrationSteps))])
             }
-            // Kalibrierlauf prüft nur die Schrittgrenze und die Punkte 6 bis 8.
-            try checkBusyCirculationLevel(now: now)
-            jobCounter += 1
-            let duration = Double(steps) * MockDeviceClient.secondsPerStep
-            let id = String(format: "d-%04d", jobCounter)
-            job = Job(id: id, isCalibration: true, start: now, end: now.addingTimeInterval(duration), volumeMl: 0)
-            appendEvent("dosing_started", at: now, ["job_id": .string(id), "volume_ml": .number(0), "source": .string("calibration")])
-            response = ControlResponse(requestId: request.requestId, accepted: true, jobId: id, estimatedDurationS: duration)
+            // Kalibrierlauf prüft nur die Schrittgrenze und die Punkte 6 bis 9.
+            try checkBusyCirculationLevelTime(now: now)
+            let perMl = store.dosing.stepsPerMl
+            let started = startJob(.calibration, ml: perMl > 0 ? Double(steps) / perMl : 0,
+                                   seconds: Double(steps) * MockDeviceClient.secondsPerStep, at: now)
+            response = ControlResponse(requestId: request.requestId, accepted: true, jobId: started.id,
+                                       estimatedDurationS: started.end.timeIntervalSince(now))
         }
 
         requestCache[request.requestId] = response
@@ -405,7 +441,7 @@ actor MockDeviceClient: DeviceClient {
             dosing.state = .running
             dosing.jobId = job.id
             let total = max(job.end.timeIntervalSince(job.start), 0.001)
-            dosing.remainingMl = round1(job.volumeMl * max(0, job.end.timeIntervalSince(now)) / total)
+            dosing.remainingMl = job.isCalibration ? 0 : round1(job.volumeMl * max(0, job.end.timeIntervalSince(now)) / total)
         } else if blocked {
             dosing.state = .blocked
         }
@@ -413,11 +449,13 @@ actor MockDeviceClient: DeviceClient {
         let alarms = updateAlarms(now: now, measurements: measurements, status: status, dosingBlocked: blocked, hourly: hour)
         let health = DeviceHealth(wifiRssiDbm: -61 + Int((noise(now, salt: 5) * 6).rounded()), ip: "192.168.1.42",
                                   sdOk: true, sdFreeMb: 14_210, heapFreeKb: 142 + Int((noise(now, salt: 6) * 6).rounded()))
+        var pump = circulation
+        pump.remainingS = remainingPause(now)
         return DeviceState(timeUtc: Date(timeIntervalSince1970: now.timeIntervalSince1970.rounded(.down)),
-                           timeSource: .ntp, timeValid: true,
+                           timeSource: failsafeActive ? .none : .ntp, timeValid: !failsafeActive,
                            uptimeS: Int(now.timeIntervalSince(bootDate)),
                            measurements: measurements, sensorStatus: status,
-                           actuators: Actuators(circulation: circulation, dosing: dosing),
+                           actuators: Actuators(circulation: pump, dosing: dosing),
                            autoDosing: autoDosingState(now: now), climate: climateState(measurements, status, now: now),
                            alarms: alarms, device: health)
     }
@@ -433,7 +471,19 @@ actor MockDeviceClient: DeviceClient {
                 status[metric] = .error
             } else {
                 status[metric] = faults.contains(.staleSensor(metric)) ? .stale : .ok
-                let value = ((metric == .levelPct || metric == .waterLevelPct) && faults.contains(.tankEmpty)) ? 0 : measuredValue(metric, at: now)
+                var value = ((metric == .levelPct || metric == .waterLevelPct) && faults.contains(.tankEmpty)) ? 0 : measuredValue(metric, at: now)
+                if metric == .ecMsCm {
+                    if faults.contains(.ecNearZero) { value = 0 }
+                    if faults.contains(.ecOverRange) { value = AutoDosingPlan.ecCeilingMsCm }
+                    if value < AutoDosingPlan.ecFloorMsCm {
+                        status[metric] = .error
+                        continue
+                    }
+                    if value >= AutoDosingPlan.ecCeilingMsCm {
+                        value = AutoDosingPlan.ecCeilingMsCm
+                        if status[metric] == .ok { status[metric] = .outOfRange }
+                    }
+                }
                 switch metric {
                 case .airTempC: measurements.airTempC = value
                 case .airHumidityPct: measurements.airHumidityPct = value
@@ -456,7 +506,7 @@ actor MockDeviceClient: DeviceClient {
         let sensorsOk = status[.airTempC] == .ok && status[.airHumidityPct] == .ok
         if !sensorsOk { return ClimateState(state: .off, reason: .sensorMissing, effect: ClimateEffect.none) }
         if store.climateControl?.enabled != true { return ClimateState(state: .off, reason: .disabled, effect: ClimateEffect.none) }
-        if levelIsEmpty(now) { return ClimateState(state: .blocked, reason: .dryRunProtection, effect: ClimateEffect.none) }
+        if levelBlocksPump(now) { return ClimateState(state: .blocked, reason: .dryRunProtection, effect: ClimateEffect.none) }
         return ClimateState(state: .idle, reason: nil, effect: ClimateEffect.none)
     }
 
@@ -466,7 +516,7 @@ actor MockDeviceClient: DeviceClient {
         if metric == .ph, faults.contains(.phOutOfRange) { return raw + 2 }
         guard metric == .ecMsCm, store.autoDosing != nil else { return raw }
         let boost = doseLog.reduce(0.0) { sum, d in
-            d.end > date ? sum : sum + d.ml * MockAutoDosingPlaceholders.ecPerMl * exp(-date.timeIntervalSince(d.end) / MockAutoDosingPlaceholders.decayS)
+            d.isCalibration || d.isSeeded || d.end > date ? sum : sum + d.ml * MockAutoDosingPlaceholders.ecPerMl * exp(-date.timeIntervalSince(d.end) / MockAutoDosingPlaceholders.decayS)
         }
         return ((raw + boost) * 100).rounded() / 100
     }
@@ -475,36 +525,100 @@ actor MockDeviceClient: DeviceClient {
     private func settle(_ now: Date) {
         bootIfNeeded(now)
         if let running = job, now >= running.end {
-            finishJob(running, dosedMl: running.volumeMl, aborted: false, at: running.end)
+            finishJob(running, dosedMl: running.volumeMl, abortReason: nil, at: running.end)
         }
+        countMixing(until: now)
+        if let end = pauseEnd, now >= end {
+            circulationMode = .auto
+            pauseEnd = nil
+        }
+        updateFailsafe(now)
+        abortIfUnsafe(now)
         updateCirculation(now: now, silent: false)
+        runDosingSchedules(now)
         runAutoDosing(now)
+        updateCirculation(now: now, silent: false) // eine neue Dosis schaltet die Pumpe ein
     }
 
-    // MARK: Automatische Düngung (Referenz: `AutoDosingPlan`, API.md v1.2)
+    /// Mischzeit zählt nur, solange die Pumpe läuft (API.md Abschnitt 6).
+    private func countMixing(until now: Date) {
+        if let mixed = mixedS, let from = mixCountedTo, circulation.on, now > from {
+            mixedS = mixed + now.timeIntervalSince(from)
+        }
+        mixCountedTo = now
+    }
+
+    private func updateFailsafe(_ now: Date) {
+        let active = faults.contains(.criticalAlarm)
+        guard active != failsafeActive else { return }
+        failsafeActive = active
+        appendEvent(active ? "failsafe_entered" : "failsafe_left", at: now, [:])
+    }
+
+    // MARK: Dosier-Zeitpläne (API.md Abschnitte 6 und 8)
+
+    /// Fällig ist eine Zeile nur in ihrer eingestellten Minute und höchstens einmal je Kalendertag.
+    private func runDosingSchedules(_ now: Date) {
+        guard !failsafeActive else { return } // ohne Uhrzeit gibt es kein „08:00“
+        let calendar = CirculationPlan.calendar(timeZone)
+        let parts = calendar.dateComponents([.weekday, .hour, .minute], from: now)
+        let today = calendar.startOfDay(for: now)
+        let minute = ((parts.hour ?? 0) * 60 + (parts.minute ?? 0)) * 60
+        for row in store.schedules.dosing where row.enabled && row.days.contains(Weekday(calendarWeekday: parts.weekday ?? 1))
+            && CirculationPlan.secondsOfDay(row.timeLocal) == minute && scheduleRunDay[row.id] != today {
+            scheduleRunDay[row.id] = today
+            do {
+                if faults.contains(.wifiLost) { throw DeviceError.api(503, "wifi_lost") }
+                try validateDosing(volumeMl: row.volumeMl, now: now)
+                startJob(.schedule, ml: row.volumeMl, seconds: pumpSeconds(forMl: row.volumeMl), at: now)
+            } catch {
+                appendEvent("dosing_finished", at: now, [
+                    "job_id": .null, "dosed_ml": .number(0), "source": .string("schedule"), "aborted": .bool(true),
+                    "reason": .string(abortReason(for: error, now: now)),
+                ])
+            }
+        }
+    }
+
+    /// Fehlercode der Prüfungen → `reason` im Ereignis (API.md Abschnitt 7).
+    private func abortReason(for error: Error, now: Date) -> String {
+        guard case DeviceError.api(_, let body) = error else { return "unknown" }
+        switch body.error.code {
+        case "dosing_limit_reached": return body.error.details?["window"]?.string == "day" ? "daily_limit" : "rate_limit"
+        case "dosing_too_soon": return "rate_limit"
+        case "dosing_busy": return "busy"
+        case "dry_run_protection": return levelIsUnclear ? "sensor_error" : "tank_empty"
+        default: return body.error.code
+        }
+    }
+
+    // MARK: Automatische Düngung (Referenz: `AutoDosingPlan`)
 
     private func runAutoDosing(_ now: Date) {
         guard let cfg = store.autoDosing else { autoDecision = nil; return }
         let (m, st) = measure(now)
         let recent = autoDoseEnds.filter { $0 > now.addingTimeInterval(-3600) }
+        // Vereinfachung: Der Mock misst EC fortlaufend, der Wert ist nach der Mischzeit also immer neu (`ecMeasuredAfterMix`).
         let input = AutoDosingInput(
             now: now, settings: cfg, phGuard: store.phGuard, dosing: store.dosing, hardLimits: store.hardLimits,
             ec: m.ecMsCm, ecStatus: st[.ecMsCm] ?? .unknown, ph: m.ph, phStatus: st[.ph] ?? .unknown,
-            tankEmpty: levelIsEmpty(now), pumpOn: circulation.on, calibrated: store.dosing.stepsPerMl > 0,
-            criticalAlarm: faults.contains(.criticalAlarm) || activeAlarms.values.contains { $0.severity == .critical && $0.code != "level_empty" },
-            jobRunning: job != nil, lastDoseEnd: lastDosingEnd, lastAutoDoseEnd: lastAutoDoseEnd,
+            tankEmpty: tankIsEmpty(now), levelStatus: st[.levelPct] ?? .unknown, pumpOn: circulation.on,
+            pumpPausedByHand: circulationMode == .off, wifiLost: faults.contains(.wifiLost),
+            calibrated: store.dosing.stepsPerMl > 0, criticalAlarm: failsafeActive,
+            jobRunning: job != nil, lastDoseEnd: lastDosingEnd, mixedS: mixedS,
             dosesLastHour: recent.count, dosedLastHourMl: hourlyDosed(now: now), dosedTodayMl: dosedToday(now: now))
         var decision = AutoDosingPlan.evaluate(input)
         if decision.state != .off, let reason = forcedBlockReason {
             decision = .init(state: .blocked, reason: reason, nextCheck: nil, doseMl: nil)
         }
-        if let ml = decision.doseMl, (try? validateDosing(volumeMl: ml, now: now)) != nil {
-            jobCounter += 1
-            let id = String(format: "d-%04d", jobCounter)
-            job = Job(id: id, isCalibration: false, start: now, end: now.addingTimeInterval(pumpSeconds(forMl: ml)), volumeMl: ml, isAuto: true)
-            appendEvent("auto_dose_started", at: now, ["job_id": .string(id), "volume_ml": .number(ml), "ec_mS_cm": .number(m.ecMsCm ?? 0)])
-        } else if decision.doseMl != nil {
-            decision = .init(state: .blocked, reason: .rateLimit, nextCheck: nil, doseMl: nil)
+        if let ml = decision.doseMl {
+            do {
+                try validateDosing(volumeMl: ml, now: now)
+                startJob(.auto, ml: ml, seconds: pumpSeconds(forMl: ml), at: now, ec: m.ecMsCm)
+            } catch {
+                let reason = AutoDosingBlockReason(rawValue: abortReason(for: error, now: now)) ?? .rateLimit
+                decision = .init(state: .blocked, reason: reason, nextCheck: nil, doseMl: nil)
+            }
         }
         decision.doseMl = nil
         if decision.state == .blocked, decision.reason != lastBlockReason, let reason = decision.reason {
@@ -528,43 +642,106 @@ actor MockDeviceClient: DeviceClient {
                                dosedTodayMl: round1(dosedToday(now: now)))
     }
 
-    private func finishJob(_ finished: Job, dosedMl: Double, aborted: Bool, at end: Date) {
-        job = nil
-        if !finished.isCalibration {
-            doseLog.append(DoseEntry(end: end, ml: dosedMl))
-            lastDosingEnd = end
+    @discardableResult
+    private func startJob(_ source: DoseSource, ml: Double, seconds: Double, at now: Date, ec: Double? = nil) -> Job {
+        jobCounter += 1
+        let new = Job(id: String(format: "d-%04d", jobCounter), source: source, start: now, end: now.addingTimeInterval(seconds), volumeMl: ml)
+        job = new
+        if source == .auto {
+            appendEvent("auto_dose_started", at: now, ["job_id": .string(new.id), "volume_ml": .number(ml), "ec_mS_cm": .number(ec ?? 0)])
+        } else {
+            appendEvent("dosing_started", at: now, ["job_id": .string(new.id), "volume_ml": .number(new.isCalibration ? 0 : ml),
+                                                    "source": .string(source.rawValue)])
         }
-        if finished.isAuto {
+        updateCirculation(now: now, silent: false)
+        return new
+    }
+
+    /// Bricht ab und bucht auf die geförderte Menge herunter (gerechnet aus der Laufzeit).
+    @discardableResult
+    private func abort(_ running: Job, reason: String, at now: Date) -> Double {
+        let total = max(running.end.timeIntervalSince(running.start), 0.001)
+        let fraction = max(0, min(now.timeIntervalSince(running.start) / total, 1))
+        let dosed = (running.volumeMl * fraction * 10).rounded() / 10
+        finishJob(running, dosedMl: dosed, abortReason: reason, at: now)
+        return running.isCalibration ? 0 : dosed
+    }
+
+    /// Sofortiger Abbruch bei Tank leer, unklarem Füllstand, ungültiger Uhrzeit oder Pause von Hand (API.md Abschnitt 6).
+    private func abortIfUnsafe(_ now: Date) {
+        guard let running = job else { return }
+        if levelIsUnclear { abort(running, reason: "sensor_error", at: now) }
+        else if tankIsEmpty(now) { abort(running, reason: "tank_empty", at: now) }
+        else if failsafeActive { abort(running, reason: "time_not_set", at: now) }
+        else if store.dosing.requireCirculation, circulationMode == .off { abort(running, reason: "circulation_off", at: now) }
+    }
+
+    private func finishJob(_ finished: Job, dosedMl: Double, abortReason: String?, at end: Date) {
+        job = nil
+        doseLog.append(DoseEntry(end: end, ml: dosedMl, isCalibration: finished.isCalibration))
+        if !finished.isCalibration {
+            lastDosingEnd = end
+            mixedS = 0
+            mixCountedTo = end
+        }
+        var data: [String: JSONValue] = [
+            "job_id": .string(finished.id), "dosed_ml": .number(finished.isCalibration ? 0 : dosedMl),
+            "aborted": .bool(abortReason != nil), "reason": abortReason.map { .string($0) } ?? .null,
+        ]
+        if finished.source == .auto {
             lastAutoDoseEnd = end
             autoDoseEnds.append(end)
-            appendEvent("auto_dose_finished", at: end, [
-                "job_id": .string(finished.id), "dosed_ml": .number(dosedMl),
-                "ec_mS_cm": .number(measure(end).0.ecMsCm ?? 0), "aborted": .bool(aborted),
-            ])
-            return
+            data["ec_mS_cm"] = .number(measure(end).0.ecMsCm ?? 0)
+            appendEvent("auto_dose_finished", at: end, data)
+        } else {
+            data["source"] = .string(finished.source.rawValue)
+            appendEvent("dosing_finished", at: end, data)
         }
-        appendEvent("dosing_finished", at: end, [
-            "job_id": .string(finished.id), "dosed_ml": .number(dosedMl),
-            "source": .string(finished.isCalibration ? "calibration" : "app"), "aborted": .bool(aborted),
-        ])
     }
 
     // MARK: Tauchpumpe
 
-    private func levelIsEmpty(_ now: Date) -> Bool {
+    private func tankIsEmpty(_ now: Date) -> Bool {
         faults.contains(.tankEmpty) || signal(.levelPct, at: now) <= 0
     }
 
+    private var levelIsUnclear: Bool {
+        faults.contains(.sensorError(.levelPct)) || faults.contains(.staleSensor(.levelPct))
+    }
+
+    /// Alles Unklare zählt für die Pumpe als leer (Entscheidung 42).
+    private func levelBlocksPump(_ now: Date) -> Bool { levelIsUnclear || tankIsEmpty(now) }
+
+    private func remainingPause(_ now: Date) -> Int? {
+        guard circulationMode == .off, let end = pauseEnd else { return nil }
+        return max(0, Int(end.timeIntervalSince(now).rounded(.up)))
+    }
+
+    /// Eine Dosis samt Mischzeit braucht die Pumpe (nur mit `require_circulation`).
+    private var dosingNeedsPump: Bool {
+        guard store.dosing.requireCirculation else { return false }
+        if let job { return !job.isCalibration }
+        return mixedS.map { $0 < Double(store.autoDosing?.mixWaitS ?? MockAutoDosingPlaceholders.defaultMixWaitS) } ?? false
+    }
+
+    /// Rangfolge aus API.md Abschnitt 6: Trockenlaufschutz, Hand, Notrhythmus oder Zeitplan, Dosis.
     private func updateCirculation(now: Date, silent: Bool) {
         let on: Bool
         let reason: CirculationReason
-        if levelIsEmpty(now) {
+        var circulationMode = circulationMode
+        if failsafeActive, circulationMode == .auto { circulationMode = .failsafe }
+        if levelBlocksPump(now) {
             (on, reason) = (false, .dryRunProtection)
         } else {
             switch circulationMode {
             case .on: (on, reason) = (true, .manual)
             case .off: (on, reason) = (false, .manual)
-            default: (on, reason) = (scheduleWantsCirculation(now), .schedule)
+            case .failsafe:
+                // Notrhythmus nach Betriebszeit: 900 s an, 4500 s aus.
+                (on, reason) = (now.timeIntervalSince(bootDate).truncatingRemainder(dividingBy: 5400) < 900, .failsafe)
+            default:
+                let wanted = scheduleWantsCirculation(now)
+                (on, reason) = !wanted && dosingNeedsPump ? (true, .dosing) : (wanted, .schedule)
             }
         }
         guard silent || on != circulation.on || reason != circulation.reason || circulationMode != circulation.mode else { return }
@@ -603,10 +780,10 @@ actor MockDeviceClient: DeviceClient {
                                   details: ["field": .string("volume_ml"), "min": .number(0.1), "max": .number(maxSingle)])
         }
         // 3. Stundenmenge
-        let used = hourlyDosed(now: now) + (job.map { $0.isCalibration ? 0 : $0.volumeMl } ?? 0)
+        let used = hourlyDosed(now: now) // enthält eine laufende Dosis schon
         guard used + ml <= settings.maxPerHourMl + 1e-9 else {
             throw DeviceError.api(409, "dosing_limit_reached", message: "Stundenlimit erreicht.",
-                                  details: ["limit_ml": .number(settings.maxPerHourMl), "used_ml": .number(used)])
+                                  details: ["limit_ml": .number(settings.maxPerHourMl), "used_ml": .number(used), "window": .string("hour")])
         }
         // 4. Mindestabstand
         if let last = lastDosingEnd, now.timeIntervalSince(last) < Double(settings.minIntervalS) {
@@ -618,20 +795,33 @@ actor MockDeviceClient: DeviceClient {
         guard settings.stepsPerMl > 0 else {
             throw DeviceError.api(409, "not_calibrated", message: "Dosierpumpe nicht kalibriert.")
         }
-        // 6.–8.
-        try checkBusyCirculationLevel(now: now)
+        // 6.–9.
+        try checkBusyCirculationLevelTime(now: now)
+        // 10. Laufzeit
+        if let maxRun = store.hardLimits.maxRunS, pumpSeconds(forMl: ml) > maxRun + 1e-9 {
+            throw DeviceError.api(422, "volume_out_of_range", message: "Die Dosis würde zu lange laufen.",
+                                  details: ["field": .string("volume_ml")])
+        }
+        // 11. Tagesmenge
+        let today = dosedToday(now: now)
+        if let maxDay = store.hardLimits.maxPerDayMl, today + ml > maxDay + 1e-9 {
+            throw DeviceError.api(409, "dosing_limit_reached", message: "Tagesmenge erreicht.",
+                                  details: ["limit_ml": .number(maxDay), "used_ml": .number(today), "window": .string("day")])
+        }
     }
 
-    private func checkBusyCirculationLevel(now: Date) throws {
+    private func checkBusyCirculationLevelTime(now: Date) throws {
         if job != nil { throw DeviceError.api(409, "dosing_busy", message: "Es läuft bereits eine Dosierung.") }
-        if store.dosing.requireCirculation && !circulation.on && !levelIsEmpty(now) {
-            throw DeviceError.api(409, "circulation_off", message: "Tauchpumpe ist aus.")
+        // Nur die Pause von Hand sperrt; steht die Pumpe im Zyklus, schaltet die Dosis sie ein.
+        if store.dosing.requireCirculation && circulationMode == .off {
+            throw DeviceError.api(409, "circulation_off", message: "Tauchpumpe ist von Hand pausiert.")
         }
-        if levelIsEmpty(now) { throw DeviceError.api(409, "dry_run_protection", message: "Tank leer, Pumpe gesperrt.") }
+        if levelBlocksPump(now) { throw DeviceError.api(409, "dry_run_protection", message: "Tank leer oder Füllstand unklar, Pumpe gesperrt.") }
+        if failsafeActive { throw DeviceError.api(503, "time_not_set", message: "Uhrzeit ungültig.") }
     }
 
     private func hourlyDosed(now: Date) -> Double {
-        let recent = doseLog.filter { $0.end > now.addingTimeInterval(-3600) }.reduce(0) { $0 + $1.ml }
+        let recent = doseLog.filter { !$0.isCalibration && $0.end > now.addingTimeInterval(-3600) }.reduce(0) { $0 + $1.ml }
         let running = (job.flatMap { $0.isCalibration ? nil : $0.volumeMl }) ?? 0
         let forced = faults.contains(.dosingLimitReached) ? store.dosing.maxPerHourMl : 0
         return recent + running + forced
@@ -641,7 +831,7 @@ actor MockDeviceClient: DeviceClient {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone
         let startOfDay = calendar.startOfDay(for: now)
-        return doseLog.filter { $0.end >= startOfDay }.reduce(0) { $0 + $1.ml }
+        return doseLog.filter { $0.end >= startOfDay }.reduce(0) { $0 + $1.ml } + (job?.volumeMl ?? 0) // volle Menge vorab gebucht
     }
 
     // MARK: Alarme
@@ -653,13 +843,19 @@ actor MockDeviceClient: DeviceClient {
             current[code] = Alarm(code: code, severity: severity, sinceUtc: activeAlarms[code]?.sinceUtc ?? now, value: value, limit: limit)
         }
         for metric in Metric.allCases {
-            if status[metric] == .error { raise("sensor_error:\(metric.rawValue)", .warning) }
+            if status[metric] == .error { raise("sensor_error:\(metric.rawValue)", metric == .levelPct ? .critical : .warning) }
             guard let value = measurements[metric], let threshold = store.thresholds[metric] else { continue }
             if let min = threshold.min, value < min { raise("\(metric.rawValue)_low", .warning, value: value, limit: min) }
             if let max = threshold.max, value > max { raise("\(metric.rawValue)_high", .warning, value: value, limit: max) }
         }
-        if levelIsEmpty(now) { raise("level_empty", .critical) }
-        if faults.contains(.criticalAlarm) { raise("failsafe_active", .critical) }
+        if tankIsEmpty(now), !levelIsUnclear {
+            raise("level_empty", .critical)
+            current["level_pct_low"] = nil
+        }
+        if failsafeActive {
+            raise("failsafe_active", .critical)
+            raise("time_not_set", .warning)
+        }
         if dosingBlocked { raise("dosing_limit_reached", .warning, value: hourly, limit: store.dosing.maxPerHourMl) }
 
         for (code, alarm) in current.sorted(by: { $0.key < $1.key }) where activeAlarms[code] == nil {
@@ -676,7 +872,8 @@ actor MockDeviceClient: DeviceClient {
     }
 
     private func appendEvent(_ type: String, at date: Date, _ data: [String: JSONValue]) {
-        eventLog.append(DeviceEvent(tUtc: Date(timeIntervalSince1970: date.timeIntervalSince1970.rounded(.down)), type: type, data: data))
+        eventLog.append(DeviceEvent(tUtc: Date(timeIntervalSince1970: date.timeIntervalSince1970.rounded(.down)), type: type, data: data,
+                                    eventId: String(format: "e-%06d", eventLog.count + 1)))
     }
 
     private func seedHistory(now: Date) {
@@ -686,8 +883,9 @@ actor MockDeviceClient: DeviceClient {
             guard let day = calendar.date(byAdding: .day, value: dayOffset, to: calendar.startOfDay(for: now)),
                   let at = calendar.date(byAdding: .second, value: 8 * 3600 + 5, to: day), at < now else { continue }
             let id = String(format: "d-%04d", 40 + dayOffset + 1)
-            appendEvent("dosing_finished", at: at, ["job_id": .string(id), "dosed_ml": .number(2), "source": .string("schedule"), "aborted": .bool(false)])
-            doseLog.append(DoseEntry(end: at, ml: 2))
+            appendEvent("dosing_finished", at: at, ["job_id": .string(id), "dosed_ml": .number(2), "source": .string("schedule"), "aborted": .bool(false), "reason": .null])
+            doseLog.append(DoseEntry(end: at, ml: 2, isSeeded: true))
+            if dayOffset == 0 { scheduleRunDay["d1"] = day }
         }
         lastDosingEnd = doseLog.last?.end
     }
@@ -701,7 +899,8 @@ actor MockDeviceClient: DeviceClient {
         if s.hardLimits != store.hardLimits { return fail("hard_limits", "hard_limits sind schreibgeschützt.") }
         if s.dosing.maxSingleMl <= 0 || s.dosing.maxSingleMl > s.hardLimits.maxSingleMl { return fail("dosing.max_single_ml", "Außerhalb der Hardgrenze.") }
         if s.dosing.maxPerHourMl <= 0 || s.dosing.maxPerHourMl > s.hardLimits.maxPerHourMl { return fail("dosing.max_per_hour_ml", "Außerhalb der Hardgrenze.") }
-        if s.dosing.stepsPerMl < 0 { return fail("dosing.steps_per_ml", "Darf nicht negativ sein.") }
+        if s.dosing.stepsPerMl != 0, !(33...1000).contains(s.dosing.stepsPerMl) { return fail("dosing.steps_per_ml", "0 oder 33 bis 1000.") }
+        if s.timezone != "Europe/Berlin" { return fail("timezone", "Nur Europe/Berlin.") }
         if (s.dosing.fertilizerName?.count ?? 0) > 40 { return fail("dosing.fertilizer_name", "Höchstens 40 Zeichen.") }
         if s.dosing.minIntervalS < 0 { return fail("dosing.min_interval_s", "Darf nicht negativ sein.") }
         if s.logging.intervalS < 1 { return fail("logging.interval_s", "Mindestens 1 s.") }
@@ -714,6 +913,7 @@ actor MockDeviceClient: DeviceClient {
             return fail("schedules.circulation", "Zeit im Format HH:mm erwartet.")
         }
         for c in s.schedules.circulation {
+            if c.startLocal == c.endLocal { return fail("schedules.circulation", "Start und Ende dürfen nicht gleich sein.") }
             if let cycle = c.cycle, cycle.onS <= 0 || cycle.offS <= 0 {
                 return fail("schedules.circulation", "Ein Zyklus braucht Sekunden größer als 0 für „an“ und „aus“.")
             }
@@ -722,11 +922,12 @@ actor MockDeviceClient: DeviceClient {
             let numbers = [a.targetEcMsCm, a.bandMsCm, a.doseMl, a.maxMlPerDay, a.mixWaitS.map(Double.init), a.maxDosesPerHour.map(Double.init)]
             if numbers.contains(where: { $0.map { $0 <= 0 } ?? false }) { return fail("auto_dosing", "Werte müssen größer als 0 sein.") }
             if let dose = a.doseMl, dose > s.hardLimits.maxSingleMl { return fail("auto_dosing.dose_ml", "Außerhalb der Hardgrenze.") }
+            if let day = a.maxMlPerDay, let hard = s.hardLimits.maxPerDayMl, day > hard { return fail("auto_dosing.max_ml_per_day", "Außerhalb der Hardgrenze.") }
         }
         if let g = s.phGuard, let lo = g.min, let hi = g.max, lo > hi { return fail("ph_guard", "min darf nicht größer als max sein.") }
         for d in s.schedules.dosing {
             if d.timeLocal.wholeMatch(of: timeFormat) == nil { return fail("schedules.dosing", "Zeit im Format HH:mm erwartet.") }
-            if d.volumeMl <= 0 || d.volumeMl > s.dosing.maxSingleMl { return fail("schedules.dosing", "Menge außerhalb des erlaubten Bereichs.") }
+            if d.volumeMl < AutoDosingPlan.minDoseMl || d.volumeMl > s.dosing.maxSingleMl { return fail("schedules.dosing", "Menge außerhalb des erlaubten Bereichs.") }
         }
         return nil
     }
@@ -773,7 +974,7 @@ actor MockDeviceClient: DeviceClient {
         case .waterTempC:
             let drift = 0.9 * sin(2 * .pi * t / (86_400 * 2.3)) + 0.3 * sin(2 * .pi * t / (86_400 * 0.9))
             return round1(21 + drift + noise(date, salt: 4) * 0.1)
-        case .ecMsCm: return ((1.6 + 0.2 * sin(2 * .pi * t / (86_400 * 3.1)) + noise(date, salt: 7) * 0.02) * 100).rounded() / 100
+        case .ecMsCm: return ((1.3 + 0.15 * sin(2 * .pi * t / (86_400 * 3.1)) + noise(date, salt: 7) * 0.02) * 100).rounded() / 100
         case .ph: return round1(MockAutoDosingPlaceholders.phBase * 10 + 1.5 * sin(2 * .pi * t / (86_400 * 1.7))) / 10 // Platzhalter, nicht gemessen
         case .airPressureHpa: return round1(1013 + 6 * sin(2 * .pi * t / (86_400 * 3.7)) + noise(date, salt: 8) * 0.2)
         case .waterLevelPct:
@@ -813,18 +1014,20 @@ actor MockDeviceClient: DeviceClient {
 
     // MARK: Standard-Einstellungen (Beispielwerte aus API.md Abschnitt 8, nicht gegen Hardware geprüft)
 
+    private static let factoryFertilizerName = "Herbs-Dünger"
+
     private static func defaultSettings() -> DeviceSettings {
         DeviceSettings(
             settingsRev: 7, deviceName: "Herbs", timezone: "Europe/Berlin",
             thresholds: MetricMap([
                 .airTempC: Threshold(min: 15, max: 32), .airHumidityPct: Threshold(min: 30, max: 85),
-                .waterTempC: Threshold(min: 16, max: 26), .ecMsCm: Threshold(min: 1.0, max: 2.4),
+                .waterTempC: Threshold(min: 16, max: 26), .ecMsCm: Threshold(min: 1.0, max: 1.8),
                 .ph: Threshold(min: nil, max: nil), .levelPct: Threshold(min: 20, max: nil),
                 .lux: Threshold(min: nil, max: nil),
             ]),
             dosing: DosingSettings(stepsPerMl: 140, maxSingleMl: 5, maxPerHourMl: 15, minIntervalS: 60, requireCirculation: true,
-                                   calibrationSource: .factory, fertilizerName: "Herbs-Dünger", factoryStepsPerMl: 140),
-            hardLimits: HardLimits(maxSingleMl: 10, maxPerHourMl: 30, maxCalibrationSteps: 5000),
+                                   calibrationSource: .factory, fertilizerName: factoryFertilizerName, factoryStepsPerMl: 140),
+            hardLimits: HardLimits(maxSingleMl: 10, maxPerHourMl: 30, maxCalibrationSteps: 5000, maxPerDayMl: 60, maxRunS: 15),
             schedules: Schedules(
                 circulation: [CirculationSchedule(id: "c1", enabled: true, days: Weekday.week, startLocal: "06:00", endLocal: "22:00")],
                 dosing: [DosingSchedule(id: "d1", enabled: true, days: [.mon, .wed, .fri], timeLocal: "08:00", volumeMl: 2.0)]),

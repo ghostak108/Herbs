@@ -9,12 +9,15 @@ private struct FeedbackOverlay<Card: View>: ViewModifier {
     let dismiss: () -> Void
     @ViewBuilder let card: (ControlFeedback) -> Card
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Einstellungen: Hauptliste und Unterseite zeigen dieselbe Rückmeldung, vibrieren und ansagen soll nur die sichtbare Seite.
+    @State private var visible = false
 
     func body(content: Content) -> some View {
         content
             .overlay(alignment: .top) {
                 if let feedback {
                     card(feedback)
+                        .dynamicTypeSize(...DynamicTypeSize.accessibility1)     // größer passt der Text nicht mehr auf die Seite
                         .shadow(color: .black.opacity(0.15), radius: 12, y: 4)
                         .padding(.horizontal)
                         .padding(.top, 8)
@@ -23,6 +26,20 @@ private struct FeedbackOverlay<Card: View>: ViewModifier {
                 }
             }
             .animation(reduceMotion ? nil : .smooth(duration: 0.35), value: feedback?.id)
+            .onAppear { visible = true }
+            .onDisappear { visible = false }
+            .haptic(on: feedback) { _, new in
+                guard visible, let new else { return nil }
+                return new.kind == .failure ? .failure : .success
+            }
+            // Die Karte erscheint außerhalb des VoiceOver-Fokus: Ergebnis ansagen, Fehler mit Vorrang.
+            .onChange(of: feedback?.id) {
+                // Nur die sichtbare Seite spricht (Hauptliste und Unterseite zeigen dieselbe Rückmeldung).
+                guard visible, let feedback else { return }
+                var text = AttributedString((feedback.kind == .failure ? "Fehler: " : "") + feedback.text)
+                text.accessibilitySpeechAnnouncementPriority = feedback.kind == .failure ? .high : .default
+                AccessibilityNotification.Announcement(text).post()
+            }
             .task(id: feedback?.id) {
                 guard feedback?.kind == .success else { return }
                 try? await Task.sleep(for: .seconds(6))

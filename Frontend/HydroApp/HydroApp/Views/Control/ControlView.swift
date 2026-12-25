@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// Steuerung: Tauchpumpe (Zeitplan/An/Aus) und Dosierpumpe (Menge in ml, Bestätigung, Stopp).
-/// Die Ansicht begrenzt nur die Eingabe; die Prüfungen macht das Gerät, Ablehnungen erscheinen als Meldung.
+/// Steuerung (Entwicklermodus): Tauchpumpe (Zeitplan/An/Aus) und Düngerpumpe (Menge in ml, Bestätigung, Stopp), je eine Karte wie in der Pflege.
+/// Die Ansicht begrenzt nur die Eingabe; die Prüfungen macht das Gerät, Ablehnungen erscheinen als Meldung. Sätze: `ControlStatusRules`.
 struct ControlView: View {
     @Environment(AppState.self) private var app
 
@@ -10,123 +10,127 @@ struct ControlView: View {
     }
 }
 
-private enum PendingAction: Identifiable {
-    case dose(ml: Double)
-
-    var id: String {
-        switch self {
-        case .dose(let ml): "dose-\(ml)"
-        }
-    }
-}
-
 private struct ControlContent: View {
     @Environment(AppState.self) private var app
     @State private var model: ControlModel
-    @State private var pending: PendingAction?
+    @State private var asksDose = false
 
     init(app: AppState) {
         _model = State(initialValue: ControlModel(app: app))
     }
 
     private var maxVolume: Double? { ControlRules.maxVolumeMl(app.settings) }
+    private var amount: String { "\(ControlRules.number(model.volumeMl)) ml" }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
+                PageIntro(text: "Beide Pumpen von Hand schalten.", notice: app.state == nil ? nil : HomeRules.notCurrent(app.dataStatus)?.headline)
                 if let state = app.state {
-                    circulationSection(state.actuators.circulation)
-                    dosingSection(state.actuators.dosing)
+                    // Alle halbe Minute neu rechnen, damit die Restzeit der Pause nicht veraltet.
+                    TimelineView(.periodic(from: .now, by: 30)) { timeline in circulationCard(state.actuators.circulation, now: timeline.date) }
+                    dosingCard(state.actuators.dosing)
                 } else {
-                    NoConnectionView()
+                    NoConnectionView(place: .inline)
                 }
             }
             .padding()
+            .frame(maxWidth: 720)
+            .frame(maxWidth: .infinity)
         }
         .background(HerbsColors.paper)
         .navigationTitle("Steuerung")
+        .hapticOnChange(model.quietSuccesses)
         .feedbackOverlay(model.feedback, dismiss: { model.dismissFeedback() }) { FeedbackBanner(feedback: $0) { model.dismissFeedback() } }
         .onChange(of: maxVolume, initial: true) { _, newMax in
             if let newMax { model.volumeMl = ControlRules.clamp(model.volumeMl, max: newMax) }
         }
-        .confirmationDialog(title(for: pending), isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }),
-                            titleVisibility: .visible, presenting: pending) { action in
-            switch action {
-            case .dose:
-                Button("Dosieren") { Task { await model.startDosing() } }
-            }
+        // Bricht die Verbindung ab, während die Frage offen ist, verschwindet sie: Bestätigt wird nur mit frischem Stand.
+        .onChange(of: app.dataStatus.allowsDosing) { _, allowed in if !allowed { asksDose = false } }
+        // Alles steht im Titel: Der graue Zusatztext des Systems hat nur 2,7 : 1 (gemessen, C63).
+        .alert("\(amount) Dünger in den Tank geben?", isPresented: $asksDose) {
             Button("Abbrechen", role: .cancel) {}
-        } message: { action in
-            Text(message(for: action))
+            Button("Dosieren") { Task { await model.startDosing() } }
         }
     }
 
     // MARK: Tauchpumpe
 
-    private func circulationSection(_ circulation: Circulation) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            CirculationCard(circulation: circulation)
-            AdaptiveStack(spacing: 8) {
-                modeButton("Zeitplan", mode: .auto, current: circulation.mode == .auto) { Task { await model.setCirculation(.auto) } }
-                modeButton("An", mode: .on, current: circulation.mode == .on) { Task { await model.setCirculation(.on) } }
-                modeButton("Aus", mode: .off, current: circulation.mode == .off) { Task { await model.setCirculation(.off) } }
-            }
-            Text("„An“ und „Aus“ gelten, bis „Zeitplan“ gewählt wird oder das Gerät neu startet.")
-                .font(.caption).foregroundStyle(.secondary)
-        }
-    }
-
-    @ViewBuilder
-    private func modeButton(_ title: String, mode: CirculationSetMode, current: Bool, action: @escaping () -> Void) -> some View {
-        if current {
-            Button(action: action) { Text(title).foregroundStyle(HydroColors.onAccent).frame(maxWidth: .infinity) }.buttonStyle(.borderedProminent).disabled(model.isSending)
-        } else {
-            Button(action: action) { Text(title).frame(maxWidth: .infinity) }.buttonStyle(.bordered).disabled(model.isSending)
-        }
-    }
-
-    // MARK: Dosierpumpe
-
-    private func dosingSection(_ dosing: Dosing) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            DosingCard(dosing: dosing, maxPerHourMl: app.settings?.dosing.maxPerHourMl)
-            if dosing.state == .running {
-                Button(role: .destructive) { Task { await model.stopDosing() } } label: {
-                    Label("Dosierung stoppen", systemImage: "stop.circle.fill").frame(maxWidth: .infinity)
+    private func circulationCard(_ circulation: Circulation, now: Date) -> some View {
+        HerbsCard(ornament: false) {
+            VStack(alignment: .leading, spacing: 14) {
+                StatusHeader(title: "Tauchpumpe",
+                             status: status(ControlStatusRules.circulationLine(circulation, data: app.dataStatus, receivedAt: app.lastDataAt, now: now)),
+                             reserved: ControlStatusRules.reservedCirculation.map { status($0) })
+                AdaptiveStack(spacing: 8) {
+                    modeButton("Zeitplan", mode: .auto, current: circulation.mode == .auto)
+                    modeButton("An", mode: .on, current: circulation.mode == .on)
+                    modeButton("Aus", mode: .off, current: circulation.mode == .off)
                 }
-                .buttonStyle(.borderedProminent).tint(.red).disabled(model.isSending)
+                note("„An“ gilt, bis du „Zeitplan“ wählst. „Aus“ pausiert 1 Stunde.")
             }
-            if let maxVolume {
-                Stepper(value: Bindable(model).volumeMl, in: ControlRules.minVolumeMl...maxVolume, step: ControlRules.volumeStepMl) {
-                    Text("Menge: \(ControlRules.number(model.volumeMl)) ml").monospacedDigit()
-                }
-                Text("Erlaubt: \(ControlRules.number(ControlRules.minVolumeMl)) bis \(ControlRules.number(maxVolume)) ml je Dosierung. Weitere Grenzen (Stundenmenge, Abstand, Tankstand) prüft das Gerät.")
-                    .font(.caption).foregroundStyle(.secondary)
-                Button { pending = .dose(ml: model.volumeMl) } label: {
-                    Label("Dosieren …", systemImage: "eyedropper").foregroundStyle(HydroColors.onAccent).frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.borderedProminent).disabled(model.isSending)
-            } else {
-                Text("Grenzwerte der Dosierung noch nicht geladen.").font(.caption).foregroundStyle(.secondary)
-            }
-            if model.isSending { ProgressView("Sende an Gerät …").font(.caption) }
         }
+        .accessibilityElement(children: .contain)
     }
 
-    // MARK: Dialogtexte
-
-    private func title(for action: PendingAction?) -> String {
-        switch action {
-        case .dose(let ml): "\(ControlRules.number(ml)) ml dosieren?"
-        case nil: ""
-        }
+    private func modeButton(_ title: String, mode: CirculationSetMode, current: Bool) -> some View {
+        Button { Task { await model.setCirculation(mode) } } label: { Text(title).frame(maxWidth: .infinity) }
+            .buttonStyle(PillButtonStyle(kind: current ? .primary : .soft, compact: true))
+            .disabled(model.isSending || !app.dataStatus.allowsSwitching)
+            // „An“ allein sagt nicht, was angeht; die Auswahl ist sonst nur an der Farbe zu erkennen.
+            .accessibilityLabel("Tauchpumpe: \(title)")
+            .accessibilityInputLabels([title, "Tauchpumpe \(title)"])
+            .accessibilityAddTraits(current ? .isSelected : [])
     }
 
-    private func message(for action: PendingAction) -> String {
-        switch action {
-        case .dose(let ml):
-            "Es werden \(ControlRules.number(ml)) ml Dünger in den Tank gefördert. Das Gerät kann die Dosierung ablehnen."
+    // MARK: Düngerpumpe
+
+    /// „Menge“ und „Noch …“ braucht man nie gleichzeitig: Sie teilen sich eine Zeile. So liegt „Stoppen“ genau dort, wo eben „Dosieren“ lag (C63).
+    private func dosingCard(_ dosing: Dosing) -> some View {
+        let running = dosing.state == .running
+        return HerbsCard(ornament: false) {
+            VStack(alignment: .leading, spacing: 14) {
+                StatusHeader(title: "Düngerpumpe", status: status(ControlStatusRules.dosingLine(dosing, data: app.dataStatus), idle: dosing.state == .idle))
+                ZStack(alignment: .leading) {
+                    Stepper(value: Bindable(model).volumeMl, in: ControlRules.minVolumeMl...(maxVolume ?? model.volumeMl), step: ControlRules.volumeStepMl) {
+                        Text("Menge: \(amount)")
+                    }
+                    .disabled(maxVolume == nil || !app.dataStatus.allowsDosing)
+                    .opacity(running ? 0 : 1).accessibilityHidden(running)
+                    Text("Noch \(ControlRules.number(dosing.remainingMl)) ml").opacity(running ? 1 : 0).accessibilityHidden(!running)
+                }
+                .monospacedDigit().foregroundStyle(HydroColors.ink)
+                .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+                Button { if running { Task { await model.stopDosing() } } else { asksDose = true } } label: {
+                    Label(running ? "Dosierung stoppen" : "Dosieren …", systemImage: running ? "stop.fill" : "eyedropper")
+                }
+                .buttonStyle(PillButtonStyle(kind: running ? .alert : .primary))
+                // „Stoppen“ hängt nie am Stand der Daten.
+                .disabled(model.isSending || (!running && (maxVolume == nil || !app.dataStatus.allowsDosing)))
+                note(limits(dosing))
+            }
         }
+        .accessibilityElement(children: .contain)
+    }
+
+    private func limits(_ dosing: Dosing) -> String {
+        let hour = ControlStatusRules.hourText(dosing, maxPerHourMl: app.settings?.dosing.maxPerHourMl)
+        guard let maxVolume else { return hour + " Die Grenzen sind noch nicht geladen." }
+        return "\(hour) Je Gabe \(ControlRules.number(ControlRules.minVolumeMl)) bis \(ControlRules.number(maxVolume)) ml, alles Weitere prüft das Gerät."
+    }
+
+    // MARK: Gemeinsames
+
+    private func note(_ text: String) -> some View {
+        Text(text).font(.footnote).foregroundStyle(HydroColors.inkSecondary)
+            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// `idle`: „Bereit“ ist kein unbekannter Zustand, bekommt also nicht dessen gestrichelten Kreis.
+    private func status(_ line: CareLine, idle: Bool = false) -> StatusHeader.Status {
+        .init(level: badgeLevel(line.level), word: line.word, rest: line.rest,
+              symbol: idle && line.level == .unknown && app.dataStatus == .current ? "pause.circle.fill" : nil)
     }
 }
 
@@ -139,12 +143,12 @@ struct FeedbackBanner: View {
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
             Image(systemName: isSuccess ? "checkmark.circle.fill" : "exclamationmark.octagon.fill")
-                .foregroundStyle(isSuccess ? Color.green : Color.red)
+                .foregroundStyle(isSuccess ? HydroColors.green : HydroColors.alert)
             Text(feedback.text).font(.callout).frame(maxWidth: .infinity, alignment: .leading)
             Button(action: dismiss) { Image(systemName: "xmark") }
                 .buttonStyle(.plain).accessibilityLabel("Meldung schließen")
         }
-        .cardBackground(tint: isSuccess ? .green : .red)
+        .cardBackground(tint: isSuccess ? HydroColors.green : HydroColors.alert)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(isSuccess ? "Erfolg: \(feedback.text)" : "Fehler: \(feedback.text)")
     }

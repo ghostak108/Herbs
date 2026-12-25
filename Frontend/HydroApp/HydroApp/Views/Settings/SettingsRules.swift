@@ -106,11 +106,11 @@ nonisolated enum SettingsRules {
         return s
     }
 
-    /// Kurzbeschreibung für den Konfliktdialog.
-    static func summary(_ change: SettingsChange) -> String {
+    /// Kurzbeschreibung für den Konflikt; nennt Messwerte so wie die Seite, auf der man sie einstellt.
+    static func summary(_ change: SettingsChange, developer: Bool) -> String {
         switch change {
-        case .deviceName(let name): "Gerätename: „\(name)“"
-        case .threshold(let metric, _, _): "Grenzwerte \(metric.title)"
+        case .deviceName(let name): "Name „\(name)“"
+        case .threshold(let metric, _, _): developer ? "Grenzwerte \(metric.title)" : "Grenzen \(HomeRules.title(for: metric))"
         case .maxSingleMl: "Höchstmenge je Dosierung"
         case .maxPerHourMl: "Höchstmenge je Stunde"
         case .minIntervalS: "Mindestabstand der Dosierungen"
@@ -126,7 +126,7 @@ nonisolated enum SettingsRules {
         var list: [SettingsIssue] = []
         func add(_ field: String, _ text: String) { list.append(SettingsIssue(field: field, text: text)) }
 
-        if s.deviceName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { add("device_name", "Der Gerätename darf nicht leer sein.") }
+        if s.deviceName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { add("device_name", "Der Name darf nicht leer sein.") }
         for metric in Metric.allCases {
             if let t = s.thresholds[metric], let lo = t.min, let hi = t.max, lo > hi {
                 add("thresholds.\(metric.rawValue)", "\(metric.title): Minimum ist größer als Maximum.")
@@ -140,11 +140,14 @@ nonisolated enum SettingsRules {
             add("dosing.max_per_hour_ml", "Höchstmenge je Stunde: größer 0 und höchstens \(number(limits.maxPerHourMl)) ml.")
         }
         if s.dosing.minIntervalS < 0 { add("dosing.min_interval_s", "Der Mindestabstand darf nicht negativ sein.") }
-        if s.schedules.circulation.count > maxScheduleRows { add("schedules.circulation", "Höchstens \(maxScheduleRows) Zeilen im Zeitplan der Tauchpumpe.") }
+        if s.schedules.circulation.count > maxScheduleRows { add("schedules.circulation", "Höchstens \(maxScheduleRows) Einträge im Zeitplan der Tauchpumpe.") }
+        if s.schedules.circulation.contains(where: { $0.startLocal == $0.endLocal }) {
+            add("schedules.circulation.time", "Zeitplan Tauchpumpe: „Von“ und „Bis“ dürfen nicht gleich sein.")
+        }
         if s.schedules.circulation.contains(where: { ($0.cycle?.onS ?? 1) <= 0 || ($0.cycle?.offS ?? 1) <= 0 }) {
             add("schedules.circulation.cycle", "Pumpenzyklus: „an“ und „aus“ brauchen mehr als 0 Sekunden.")
         }
-        if s.schedules.dosing.count > maxScheduleRows { add("schedules.dosing", "Höchstens \(maxScheduleRows) Zeilen im Zeitplan der Dosierung.") }
+        if s.schedules.dosing.count > maxScheduleRows { add("schedules.dosing", "Höchstens \(maxScheduleRows) Einträge im Zeitplan der Dosierung.") }
         let maxVolume = min(s.dosing.maxSingleMl, limits.maxSingleMl)
         if s.schedules.dosing.contains(where: { $0.volumeMl < minVolumeMl || $0.volumeMl > maxVolume }) {
             add("schedules.dosing.volume", "Menge im Dosierzeitplan: \(number(minVolumeMl)) bis \(number(maxVolume)) ml.")
@@ -152,10 +155,54 @@ nonisolated enum SettingsRules {
         return list
     }
 
-    /// Fehlertext beim Sichern: `germanMessage`, bei `validation_failed` mit betroffenem Feld.
-    static func message(for error: DeviceError) -> String {
+    /// Hinweis ohne Sperre: Mit diesem Plan bekommen die Pflanzen nie Wasser.
+    static func circulationWarning(_ rows: [CirculationSchedule]) -> String? {
+        let runs = rows.contains { $0.enabled && !Set($0.days).subtracting([.unknown]).isEmpty && $0.startLocal != $0.endLocal }
+        return runs ? nil : "Die Pumpe läuft nach diesem Plan nie."
+    }
+
+    /// „15 min an, 75 min aus“; `nil` = Dauerbetrieb im Zeitfenster.
+    static func cycleSummary(_ cycle: CirculationCycle?) -> String? {
+        guard let cycle else { return nil }
+        func duration(_ s: Int) -> String { s % 60 == 0 ? "\(s / 60) min" : "\(s) s" }
+        return "\(duration(cycle.onS)) an, \(duration(cycle.offS)) aus"
+    }
+
+    /// Eingabe eines Grenzwerts. Komma und Punkt sind Dezimalzeichen, Tausendertrennzeichen gibt es nicht.
+    enum LimitInput: Equatable {
+        case empty
+        case value(Double)
+        case invalid
+    }
+
+    static func parseLimit(_ text: String) -> LimitInput {
+        let cleaned = text.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")
+        if cleaned.isEmpty { return .empty }
+        guard let value = Double(cleaned), value.isFinite else { return .invalid }
+        return .value(value)
+    }
+
+    /// Text im Eingabefeld: ohne Tausenderpunkt, sonst läse `parseLimit` „10.000“ als 10.
+    static func limitText(_ value: Double?) -> String {
+        value?.formatted(.number.precision(.fractionLength(0...3)).grouping(.never).locale(locale)) ?? ""
+    }
+
+    /// Hinweis unter dem Feld: unlesbar (bisheriger Wert bleibt, Sichern gesperrt) oder ungewöhnlich (nur Hinweis).
+    static func limitHint(_ input: LimitInput, metric: Metric) -> String? {
+        switch input {
+        case .empty: return nil
+        case .invalid: return "Keine Zahl. So lässt sich nicht sichern."
+        case .value(let v):
+            let range = ThresholdRules.range(for: metric)
+            if range.contains(v) { return nil }
+            return "Ungewöhnlich: üblich sind \(number(range.lowerBound)) bis \(number(range.upperBound)). Bitte prüfen."
+        }
+    }
+
+    /// Fehlertext beim Sichern: `germanMessage`, bei `validation_failed` im Entwicklermodus mit betroffenem Feld.
+    static func message(for error: DeviceError, developer: Bool) -> String {
         var text = error.germanMessage
-        if error.code == "validation_failed", case .api(_, let body) = error {
+        if developer, error.code == "validation_failed", case .api(_, let body) = error {
             if let field = body.error.details?["field"]?.string { text += " (Feld: \(field))" }
             if let detail = body.error.message, !detail.isEmpty { text += " \(detail)" }
         }

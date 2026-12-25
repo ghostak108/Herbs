@@ -25,7 +25,10 @@ let tank = act(snap([alarm("level_empty", .critical, value: nil)]))
 check(tank.count == 1 && tank[0].kind == .tankEmpty && tank[0].title == "Tank leer" && tank[0].critical, "Tank leer: eine, kritisch")
 check(tank.first?.destination == .care, "Tank leer führt zu Pflege")
 let ph = act(snap([alarm("ph_high")]))
-check(ph.count == 1 && ph[0].kind == .alarm && ph[0].title == "pH-Wert zu hoch" && !ph[0].critical, "Warnung: normale Meldung")
+check(ph.count == 1 && ph[0].kind == .alarm && ph[0].title == "Säuregrad (pH): zu basisch" && !ph[0].critical, "Warnung: normale Meldung, Worte wie in Meldungen")
+var technical = snap([alarm("ph_high")]); technical.developer = true
+check(act(technical).first?.title == "pH-Wert zu hoch", "Entwicklermodus: Worte wie im Dashboard")
+check(act(snap([alarm("failsafe_active", .critical)])).first?.title == "Notprogramm läuft", "Notprogramm beim Namen")
 check(act(snap([alarm("ph_high", .critical)])).first?.critical == true, "kritischer Alarm: timeSensitive")
 check(act(snap([alarm("ph_high", .info)])).isEmpty, "Info-Alarm: keine Meldung")
 check(act(snap(dosing: blocked(.pumpOff))).first?.kind == .dosingBlocked, "Düngen gesperrt (Pumpe aus): Meldung")
@@ -113,6 +116,8 @@ suite.removePersistentDomain(forName: "notification-tests")
     func authorization() async -> NotificationAuthorization { status }
     func requestAuthorization() async -> Bool { asked += 1; status = grantOnAsk ? .allowed : .denied; return grantOnAsk }
     func deliver(_ n: AppNotification) async { delivered.append(n) }
+    var scheduled: [(id: String, delay: TimeInterval)] = []
+    func schedule(_ n: AppNotification, after delay: TimeInterval) async { scheduled.append((n.id, delay)) }
     func withdraw(_ ids: [String]) async { withdrawn += ids }
     var onTap: ((String) -> Void)?
 }
@@ -206,7 +211,8 @@ check(NotificationRules.updatedReminders(rem0, active: [], sent: [], reminded: [
 check(NotificationRules.destination(forID: "tankEmpty") == .care, "Ziel Tank leer: Pflege")
 check(NotificationRules.destination(forID: "dosingBlocked:tank_empty") == .care, "Ziel Düngen pausiert: Pflege")
 check(NotificationRules.destination(forID: "deviceOffline") == .home, "Ziel offline: Start")
-check(NotificationRules.destination(forID: "alarm:ph_high") == .history, "Ziel Messwert-Alarm: Verlauf")
+check(NotificationRules.destination(forID: "alarm:ec_mS_cm_high") == .history, "Ziel Messwert-Alarm: Verlauf")
+check(NotificationRules.destination(forID: "alarm:ph_high") == .home, "Ziel pH-Alarm: Start (kein einfacher Verlauf)")
 check(NotificationRules.destination(forID: "alarm:unknown_code") == .home, "Ziel unbekannter Alarm: Start")
 var opened: MessageDestination?
 let tapMock = MockCenter()
@@ -214,6 +220,65 @@ let tapCo = NotificationCoordinator(center: tapMock, defaults: freshDefaults())
 tapCo.open = { opened = $0 }
 tapMock.onTap?("tankEmpty")
 check(opened == .care, "Antippen: Coordinator öffnet Pflege")
+
+// C08: Kaltstart. iOS meldet das Antippen, bevor die App ihr Ziel kennt.
+let coldMock = MockCenter()
+let coldCo = NotificationCoordinator(center: coldMock, defaults: freshDefaults())
+coldMock.onTap?("alarm:ec_mS_cm_high")
+var coldOpened: [MessageDestination] = []
+coldCo.open = { coldOpened.append($0) }
+check(coldOpened == [.history], "Kaltstart: Ziel wird nachgeholt")
+coldCo.open = { coldOpened.append($0) }
+check(coldOpened.count == 1, "Kaltstart: nur einmal")
+
+// C08: Jedes Ziel ist in jedem Modus ein Tab, den es dort gibt.
+for mode in AppMode.allCases {
+    for id in ["tankEmpty", "dosingBlocked:tank_empty", "deviceOffline", "pauseEnding", "alarm:ph_high", "alarm:level_pct_low", "alarm:failsafe_active", "alarm:neu"] {
+        let section = NotificationRules.destination(forID: id).section(for: mode)
+        check(AppSection.sections(for: mode).contains(section), "\(id) im Modus \(mode): Tab \(section) gibt es")
+    }
+    check(AppSection.sections(for: mode).contains(MessageDestination.settings.section(for: mode)), "Einstellungen im Modus \(mode)")
+    for section in AppSection.allCases {
+        check(AppSection.sections(for: mode).contains(AppSection.valid(section, for: mode)), "\(section) im Modus \(mode): gültiger Tab")
+    }
+}
+check(MessageDestination.history.section(for: .developer) == .history, "Entwicklermodus: Messwert öffnet den Verlauf")
+check(AppSection.valid(.care, for: .developer) == .dashboard && AppSection.valid(.care, for: .standard) == .care, "Unpassender Tab: erster des Modus")
+check(NotificationRules.destination(forID: "alarm:level_pct_low") == .care && act(snap([alarm("level_pct_low")])).first?.destination == .care,
+      "Füllstand niedrig: Pflege, auch vor dem Antippen")
+
+// C08: Sicherheit hängt nur am Hauptschalter.
+let nothing = NotificationPrefs(enabled: true, kinds: [])
+check(act(snap([alarm("failsafe_active", .warning, value: nil)]), nothing).count == 1, "Sicherheitsmodus: auch ohne gewählte Arten")
+check(act(snap([alarm("brand_new", .critical, value: nil)]), nothing).first?.critical == true, "Unbekannter kritischer Alarm: auch ohne gewählte Arten")
+check(act(snap([alarm("ph_high", .critical)]), nothing).isEmpty, "Messwert-Alarm: bleibt abschaltbar")
+let mutedMock = MockCenter(); mutedMock.status = .allowed
+let muted = NotificationCoordinator(center: mutedMock, defaults: freshDefaults())
+await muted.evaluate(alarms: [alarm("failsafe_active", .critical, value: nil)], autoDosing: nil, offline: false, now: now)
+check(mutedMock.delivered.isEmpty, "Hauptschalter aus: auch kein Sicherheitsmodus")
+check(act(snap([alarm("ph_high", .unknown)])).first?.critical == false, "Unbekannte Stufe: gemeldet, aber nicht kritisch")
+check(NotificationRules.pauseReminder.body.hasPrefix("Falls die Pause noch läuft"), "Pausen-Erinnerung behauptet nichts")
+check(NotificationRules.reachText.contains("Bei geschlossener App warnt dich Herbs noch nicht"), "Text nennt die Grenze")
+
+// MARK: Pausen-Erinnerung (C06)
+let pauseMock = MockCenter(); pauseMock.status = .allowed
+let pc = NotificationCoordinator(center: pauseMock, defaults: freshDefaults())
+await pc.syncPause(paused: true, remaining: 3600, now: now)
+check(pauseMock.scheduled.isEmpty, "Pause: ohne Mitteilungen keine Erinnerung")
+_ = await pc.setEnabled(true)
+await pc.syncPause(paused: true, remaining: 3600, now: now)
+check(pauseMock.scheduled.map(\.id) == ["pauseEnding"] && pauseMock.scheduled[0].delay == 3000, "Pause 1 h: Erinnerung 10 min vorher")
+await pc.syncPause(paused: true, remaining: 3585, now: now.addingTimeInterval(15))
+check(pauseMock.scheduled.count == 1, "Pause: gleiches Ende plant nicht neu")
+await pc.syncPause(paused: true, remaining: 4 * 3600, now: now.addingTimeInterval(30))
+check(pauseMock.scheduled.count == 2 && pauseMock.scheduled[1].delay == 4 * 3600 - 600, "Pause verlängert: neu geplant")
+await pc.syncPause(paused: false, remaining: nil, now: now.addingTimeInterval(60))
+check(pauseMock.withdrawn == ["pauseEnding"], "Pause beendet: Erinnerung zurückgenommen")
+await pc.syncPause(paused: false, remaining: nil, now: now.addingTimeInterval(75))
+check(pauseMock.withdrawn.count == 1, "nichts geplant: nichts zurückzunehmen")
+await pc.syncPause(paused: true, remaining: 500, now: now)
+check(pauseMock.scheduled.count == 2, "Restzeit unter dem Vorlauf: keine Erinnerung")
+check(NotificationRules.destination(forID: "pauseEnding") == .care, "Ziel Pausenende: Pflege")
 
 // MARK: Voreinstellungen je Art und Offline-Schwelle
 let kindMock = MockCenter(); kindMock.status = .allowed

@@ -11,6 +11,18 @@ nonisolated enum ControlCommand: Sendable, Equatable {
     case dosingStart(volumeMl: Double)
     case dosingStop
     case dosingCalibrate(steps: Int)
+
+    /// Für das Protokoll.
+    var logWord: StaticString {
+        switch self {
+        case .circulationSet(.on): "Befehl: Tauchpumpe an"
+        case .circulationSet(.off): "Befehl: Tauchpumpe aus"
+        case .circulationSet(.auto): "Befehl: Tauchpumpe nach Plan"
+        case .dosingStart: "Befehl: Dosieren"
+        case .dosingStop: "Befehl: Dosieren stoppen"
+        case .dosingCalibrate: "Befehl: Kalibrierlauf"
+        }
+    }
 }
 
 /// Befehl plus idempotente `request_id` (UUID-String, vom Client erzeugt).

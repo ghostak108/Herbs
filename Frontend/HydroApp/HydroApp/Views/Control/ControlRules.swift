@@ -1,6 +1,6 @@
 import Foundation
 
-/// Reine Hilfen für die Steuerung (nur Foundation, testbar ohne UI).
+/// Reine Hilfen für die Steuerung (nur Foundation, testbar ohne UI). Sätze der Karten: `ControlStatusRules`.
 /// Wichtig: Das sind **Eingabehilfen** (Grenzen für Stepper, Texte). Die verbindlichen Prüfungen
 /// (Menge, Stundenlimit, Mindestabstand, Kalibrierung, Trockenlauf) macht das Gerät (API.md Abschnitt 6).
 nonisolated enum ControlRules {
@@ -49,7 +49,7 @@ nonisolated enum ControlRules {
         case "dosing_limit_reached":
             if case .api(_, let body) = error,
                let limit = body.error.details?["limit_ml"]?.double, let used = body.error.details?["used_ml"]?.double {
-                text += " (\(number(used)) von \(number(limit)) ml in der letzten Stunde)"
+                text += " (\(number(used)) von \(number(limit)) ml \(body.error.details?["window"]?.string == "day" ? "heute" : "in der letzten Stunde"))"
             }
         default: break
         }

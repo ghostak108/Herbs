@@ -11,6 +11,13 @@ import Foundation
 /// Art einer Benachrichtigung (Q6b hängt je Art einen Schalter daran).
 nonisolated enum NotificationKind: String, Codable, CaseIterable, Sendable, Hashable {
     case alarm, tankEmpty, dosingBlocked, deviceOffline
+    /// Vorausgeplante Erinnerung vor dem Ende einer Pause; hängt nur am Hauptschalter, ohne eigenen Schalter.
+    case pauseEnding
+    /// Notbetrieb und kritische Alarme ohne Messwert (auch unbekannte): hängen nur am Hauptschalter.
+    case safety
+
+    /// Lässt sich nicht einzeln abschalten.
+    var followsMainSwitchOnly: Bool { self == .safety || self == .pauseEnding }
 }
 
 /// Eine zustellbare Benachrichtigung. `id` ist die Vorgangs-ID: gleiche Ursache = gleiche ID = nur eine Meldung.
@@ -44,6 +51,8 @@ nonisolated struct NotificationSnapshot: Sendable {
     /// Seit wann das Gerät nicht erreichbar ist (`nil` = erreichbar).
     var offlineSince: Date?
     var now: Date
+    /// Fachwörter wie im Dashboard statt der Alltagssprache aus „Meldungen“.
+    var developer = false
 }
 
 /// Ergebnis eines Durchlaufs.
@@ -68,6 +77,27 @@ nonisolated enum NotificationRules {
     static let maxReminders = 3
     static let offlineMinuteChoices = [5, 10, 15, 30, 60]
 
+    // MARK: Ende der Pause
+
+    /// Vorlauf der Erinnerung vor dem Pausenende. Startwert, nicht am Gerät erprobt.
+    static let pauseReminderLead = 10 * 60
+    static let pauseReminderID = "pauseEnding"
+    /// Kleinere Abweichungen des berechneten Endes (Laufzeit der Abfrage) planen nicht neu.
+    static let pauseEndTolerance: TimeInterval = 30
+    static let pauseEndKey = "notifications.pauseEnd"
+
+    static let pauseReminder = AppNotification(
+        id: pauseReminderID, kind: .pauseEnding, title: "Pause endet bald",
+        // „Falls“: Hat ein anderes Gerät die Pause beendet, während die App zu war, kann sie die Erinnerung nicht zurücknehmen.
+        body: "Falls die Pause noch läuft, schaltet sich die Pumpe in etwa \(pauseReminderLead / 60) Minuten wieder ein.",
+        critical: false, destination: .care)
+
+    // MARK: Reichweite
+
+    /// Was Mitteilungen leisten und was nicht (der Kopfsatz der Seite sagt das Wichtigste, `SettingsPage.intro`): ohne Push (Entscheidung 24) prüft nur die geöffnete App.
+    static let reachText = "Bei geschlossener App warnt dich Herbs noch nicht. Einzige Ausnahme: die Erinnerung, bevor eine Pause endet."
+    static let repeatText = "Besteht die Ursache weiter, erinnert dich Herbs alle \(Int(reminderInterval) / 60) Minuten, höchstens \(maxReminders)-mal. Das Notprogramm und dringende Warnungen meldet Herbs immer, wenn Mitteilungen an sind."
+
     // MARK: Ausschlüsse
 
     /// Fehler und Technik sind keine Benachrichtigung (HIG: keine Fehlermeldungen als Benachrichtigung).
@@ -89,11 +119,12 @@ nonisolated enum NotificationRules {
                 result.append(AppNotification(
                     id: "tankEmpty", kind: .tankEmpty, title: "Tank leer",
                     body: "Bitte Wasser nachfüllen.", critical: true, destination: .care))
-            } else if alarm.severity == .warning || alarm.severity == .critical {
+            } else if alarm.severity != .info {   // unbekannte Stufe: lieber melden als verschweigen
+                let isSafety = alarm.code == "failsafe_active" || (alarm.severity == .critical && AlarmText.metric(of: alarm.code) == nil)
                 result.append(AppNotification(
-                    id: "alarm:\(alarm.code)", kind: .alarm, title: alarmTitle(alarm.code),
+                    id: "alarm:\(alarm.code)", kind: isSafety ? .safety : .alarm, title: alarmTitle(alarm, developer: snapshot.developer),
                     body: "Öffne Herbs für Details.", critical: alarm.severity == .critical,
-                    destination: AlarmText.metric(of: alarm.code) == nil ? .home : .history))
+                    destination: destination(forID: "alarm:\(alarm.code)")))
             }
         }
 
@@ -110,13 +141,14 @@ nonisolated enum NotificationRules {
                 critical: false, destination: .home))
         }
 
-        return result.filter { prefs.kinds.contains($0.kind) }
+        return result.filter { $0.kind.followsMainSwitchOnly || prefs.kinds.contains($0.kind) }
     }
 
     /// Titel ohne Zahlen: unbekannte Codes bekommen einen allgemeinen Text statt des Rohcodes.
-    static func alarmTitle(_ code: String) -> String {
-        let title = AlarmText.title(for: code)
-        return title.hasPrefix("Warnung des Geräts") ? "Herbs meldet eine Warnung" : title
+    static func alarmTitle(_ alarm: Alarm, developer: Bool) -> String {
+        let title = AlarmText.title(for: alarm.code)
+        return title.hasPrefix("Warnung des Geräts") ? "Herbs meldet eine Warnung"
+            : developer ? title : MessageRules.alarmTitle(alarm.code, critical: alarm.severity == .critical)
     }
 
     /// Sperrgründe, die Aufmerksamkeit brauchen. Nicht: Fehler (Sensor, veraltet), Doppelungen (Alarm, Tank leer)
@@ -124,7 +156,7 @@ nonisolated enum NotificationRules {
     static func notifiesBlock(_ reason: AutoDosingBlockReason) -> Bool {
         switch reason {
         case .pumpOff, .notCalibrated, .outOfRange, .phOutOfRange, .unknown: true
-        case .sensorError, .staleValue, .alarmActive, .tankEmpty, .rateLimit, .dailyLimit: false
+        case .sensorError, .staleValue, .alarmActive, .tankEmpty, .rateLimit, .dailyLimit, .wifiLost: false
         }
     }
 
@@ -164,9 +196,13 @@ nonisolated enum NotificationRules {
 
     /// Wohin das Antippen einer Benachrichtigung führt, allein aus der Vorgangs-ID (so steht sie in `userInfo`).
     static func destination(forID id: String) -> MessageDestination {
-        if id == "tankEmpty" || id.hasPrefix("dosingBlocked") { return .care }
-        if id.hasPrefix("alarm:") { return AlarmText.metric(of: String(id.dropFirst("alarm:".count))) == nil ? .home : .history }
-        return .home
+        if id == "tankEmpty" || id == pauseReminderID || id.hasPrefix("dosingBlocked") { return .care }
+        guard id.hasPrefix("alarm:") else { return .home }
+        switch AlarmText.metric(of: String(id.dropFirst("alarm:".count))) {
+        case nil, .ph: return .home                    // Säuregrad: Karte mit Hinweis auf Start, kein einfacher Verlauf.
+        case .levelPct, .waterLevelPct: return .care   // Tank: Der einfache Verlauf hat keine Füllstandskurve.
+        default: return .history
+        }
     }
 
     // MARK: Berechtigung

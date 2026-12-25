@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// Einstellungen: kurze Hauptliste mit einer Unterseite je Punkt (N1). Geräteeinstellungen werden per `PUT /settings`
-/// ins Gerät geschrieben, lokale Einstellungen (nur diese App) liegen in `@AppStorage`. Alles Geräteseitige wird erst mit
-/// „Sichern“ übertragen; alle Unterseiten teilen sich einen Entwurf (`SettingsModel`) und die Leiste unten.
+/// Einstellungen (C63): Karte mit der Pflanze und dem Gerät, darunter eine kurze Liste mit einer Unterseite je Punkt.
+/// Geräteeinstellungen werden per `PUT /settings` ins Gerät geschrieben, lokale Einstellungen (nur diese App) liegen in `@AppStorage`.
+/// Alles Geräteseitige wird erst mit „Sichern“ übertragen; alle Unterseiten teilen sich einen Entwurf (`SettingsModel`) und die Leiste unten.
 /// Aufbau der Liste: `SettingsMenu`; Inhalt der Seiten: `Views/Settings/Pages/`.
 struct SettingsView: View {
     @Environment(AppState.self) private var app
@@ -31,93 +31,67 @@ private struct SettingsContent: View {
     }
 }
 
-/// Hauptliste: eine Zeile je Unterseite mit Symbol und Kurzfassung rechts.
 private struct SettingsHome: View {
     @Environment(AppState.self) private var app
     @Environment(SettingsModel.self) private var model
-    @Environment(ConnectionManager.self) private var link: ConnectionManager?
     @Environment(NotificationCoordinator.self) private var notifications: NotificationCoordinator?
     @AppStorage(AppMode.storageKey) private var appMode: AppMode = .standard
 
     var body: some View {
-        let dosing = app.settings?.dosing ?? model.draft?.dosing
-        let fertilizer = dosing.map(SettingsRules.fertilizerState)?.displayName
-        let pages = SettingsMenu.items(mode: appMode, hasSettings: model.draft != nil, hasFertilizer: fertilizer != nil)
-        let summary = summary(dosing: dosing, fertilizer: fertilizer)
-        HerbsForm {
-            if model.draft == nil {
-                // Ohne Gerätedaten (erste Kopplung, Gerät nicht erreichbar) bleiben Verbindung und Ansicht erreichbar.
-                Section {
-                    Label("Sobald das Gerät antwortet, erscheinen hier die Geräteeinstellungen.", systemImage: "gearshape")
-                        .foregroundStyle(.secondary)
-                }
+        let summary = summary
+        SettingsCards(intro: "Dein Herbs und diese App.") {
+            NavigationLink {
+                SettingsPageDestination(page: .device, model: model)
+            } label: {
+                SettingsHeroCard()
             }
-            SettingsStatusSection()
-            Section {
-                ForEach(pages) { page in
-                    NavigationLink {
-                        SettingsPageDestination(page: page, model: model)
-                    } label: {
-                        SettingsMenuRow(page: page, summary: SettingsMenu.summary(page, summary))
-                    }
+            .buttonStyle(.plain)
+            RowCard(items: SettingsMenu.items(mode: appMode, hasSettings: model.draft != nil)) { page in
+                NavigationLink {
+                    SettingsPageDestination(page: page, model: model)
+                } label: {
+                    CardRow(title: page.title, symbol: page.symbol, value: SettingsMenu.summary(page, summary))
                 }
+                .buttonStyle(.plain)
             }
+            // Ohne Gerätedaten (erste Kopplung, Gerät nicht erreichbar) fehlen Zeilen: sagen, warum.
+            if model.draft == nil { SettingsFootnote("Sobald das Gerät antwortet, erscheinen hier die Geräteeinstellungen.") }
         }
         .settingsPage("Einstellungen", model: model, fadeIn: false)
     }
 
-    private func summary(dosing: DosingSettings?, fertilizer: String?) -> SettingsMenu.Summary {
+    private var summary: SettingsMenu.Summary {
         let draft = model.draft
         return SettingsMenu.Summary(
-            connection: connectionSummary,
-            deviceName: draft?.deviceName ?? "",
-            fertilizerName: fertilizer,
             notificationsOn: notifications?.prefs.enabled ?? false,
-            metricCount: SettingsMenu.dataMetrics(sensors: app.state?.sensorStatus).count,
-            calibrated: (dosing?.stepsPerMl ?? 0) > 0,
-            scheduleRows: (draft?.schedules.circulation.count ?? 0) + (draft?.schedules.dosing.count ?? 0),
-            developer: appMode == .developer)
-    }
-
-    private var connectionSummary: String {
-        switch link?.state {
-        case .connected: return "Verbunden"
-        case .searching: return "Suche …"
-        case .needsPairing: return "Koppeln"
-        case .mock: return "Simuliert"
-        case .notSetUp: return "Einrichten"
-        default: return "Nicht verbunden"
-        }
+            calibrated: ((app.settings?.dosing ?? draft?.dosing)?.stepsPerMl ?? 0) > 0,
+            scheduleRows: (draft?.schedules.circulation.count ?? 0) + (draft?.schedules.dosing.count ?? 0))
     }
 }
 
-private struct SettingsMenuRow: View {
-    let page: SettingsPage
-    let summary: String
-    @Environment(\.dynamicTypeSize) private var typeSize
+/// Pflanze der Startseite in derselben Stimmung, Name, Verbindung und Dünger. Eigene Ansicht, weil sie am Live-Zustand hängt.
+private struct SettingsHeroCard: View {
+    @Environment(AppState.self) private var app
+    @Environment(SettingsModel.self) private var model
+    @Environment(ConnectionManager.self) private var link: ConnectionManager?
 
     var body: some View {
-        AdaptiveStack(spacing: 2) {
-            // Bei den Barrierefreiheitsstufen ohne Symbol: Das Wort bekommt die ganze Breite statt mitten im Wort („Verbin-dung“) umzubrechen.
-            if typeSize.isAccessibilitySize {
-                // Bei größter Schrift: title3, bis zu zwei Zeilen (sonst bricht „Benachrichtigen“ mitten im Wort um).
-                Text(page.title).font(.title3).foregroundStyle(HydroColors.ink).lineLimit(2).minimumScaleFactor(0.7)
-            } else {
-                Label {
-                    Text(page.title).foregroundStyle(HydroColors.ink)
-                } icon: {
-                    Image(systemName: page.symbol).foregroundStyle(HydroColors.green)
+        let name = model.draft?.deviceName.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let fertilizer = (app.settings?.dosing ?? model.draft?.dosing).map(SettingsRules.fertilizerState)?.displayName
+        HeroCard(mood: app.homeSummary?.mood ?? .unknown, height: 150) {
+            VStack(alignment: .leading, spacing: 12) {
+                StatusHeader(title: name.isEmpty ? SettingsPage.device.title : name,
+                             status: .device(link?.state, data: app.dataStatus, fertilizer: fertilizer))
+                HStack(spacing: 8) {
+                    Text(fertilizer == nil ? "Name und Verbindung" : "Name, Verbindung, Dünger")
+                        .font(.hydroLabel).foregroundStyle(HydroColors.ink).fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 8)
+                    CardChevron()
                 }
+                .frame(minHeight: 44)
             }
-            Spacer(minLength: 8)
-            // Die Kurzfassung bricht bei den Barrierefreiheitsstufen um, statt mit „…“ abgeschnitten zu werden.
-            // Bei größter Schrift kleiner (subheadline) und einzeilig; sonst unverändert.
-            Text(summary).font(typeSize.isAccessibilitySize ? .subheadline : nil).foregroundStyle(.secondary).lineLimit(1)
-                .minimumScaleFactor(typeSize.isAccessibilitySize ? 0.7 : 1)
-                .fixedSize(horizontal: false, vertical: true)
         }
-        // Zeilen bis etwa 28 pt (accessibility1): so passt „Benachrichtigen“ in eine Zeile und Titel wie Wert bleiben unter dem Seitentitel.
-        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+        .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }
 }

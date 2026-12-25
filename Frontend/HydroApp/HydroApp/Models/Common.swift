@@ -124,6 +124,12 @@ nonisolated enum APICoding {
         return d
     }
 
+    /// Dekodiert immer im Hintergrund. `nonisolated async` allein genügt nicht: Mit „Approachable Concurrency“ liefe es
+    /// auf dem Actor des Aufrufers, also meist auf dem Hauptthread (30 Tage Verlauf: bis 1000 Punkte).
+    @concurrent static func decodeInBackground<T: Decodable & Sendable>(_ type: T.Type, from data: Data) async throws -> T {
+        try decoder().decode(type, from: data)
+    }
+
     static func encoder() -> JSONEncoder {
         let e = JSONEncoder()
         e.dateEncodingStrategy = .iso8601
