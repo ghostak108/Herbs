@@ -1,4 +1,6 @@
 import Foundation
+import Observation
+import Synchronization
 
 // Test des Verbindungsablaufs (ConnectionManager, AppState, Entwurf der Einstellungen) mit der einstellbaren
 // Attrappe `ScriptedDeviceClient`: ohne Netzwerk, ohne Gerät, mit eigener Uhr. Aufruf: run-connection-tests.sh
@@ -39,7 +41,7 @@ func makeDevice(_ name: String, water: Double, pairing: Bool = false) -> Scripte
 final class World {
     let app: AppState
     let defaults: UserDefaults
-    let tokens = TokenStore(service: "HydroApp.test.\(UUID().uuidString)")
+    let tokens = TokenStore(service: "HydroApp.test.\(UUID().uuidString)", usesDataProtection: false)
     private(set) var link: ConnectionManager!
     private let suite = "HydroApp.test.\(UUID().uuidString)"
 
@@ -266,6 +268,29 @@ func testRecovery() async {
     locked.link.retryWhenActive()
     check(await waitUntil { locked.isConnected }, "Erlaubnis erteilt: verbindet sich von allein")
     locked.close()
+}
+
+// MARK: - C66: Sensorliste meldet sich nur bei echter Änderung
+
+func testSensorStatus() async {
+    print("Sensorstatus (C66)")
+    let device = makeDevice("A", water: 20)
+    let app = AppState(client: device)
+    let changes = Mutex(0)
+    func watch() { withObservationTracking { _ = app.sensorStatus } onChange: { changes.withLock { $0 += 1 } } }
+    await app.refreshState()
+    check(app.sensorStatus != nil && app.sensorStatus == app.state?.sensorStatus, "Sensorstatus kommt mit dem Zustand")
+    watch()
+    device.editState = { $0.measurements.waterTempC = 25 }
+    await app.refreshState()
+    check(app.state?.measurements.waterTempC == 25 && changes.withLock { $0 } == 0, "neuer Messwert: keine Meldung")
+    device.editState = { $0.sensorStatus[.waterTempC] = .error }
+    await app.refreshState()
+    check(changes.withLock { $0 } == 1 && app.sensorStatus?[.waterTempC] == .error, "Sensor gestört: eine Meldung, neuer Wert")
+    watch()
+    app.replaceClient(makeDevice("B", water: 30), cache: nil)
+    check(app.sensorStatus == nil && changes.withLock { $0 } == 2, "Gerätewechsel verwirft auch den Sensorstatus")
+    app.stop()
 }
 
 // MARK: - APPN-9: alte Antworten nach Gerätewechsel
@@ -677,9 +702,60 @@ func testPairing() async {
     late.close()
 }
 
+// MARK: - Widget: einmal im Hintergrund lesen (C83)
+
+func testReadOnce() async {
+    print("Hintergrund-Abruf")
+    let a = await entry("10.0.0.1", "A", water: 21)
+    let world = World(source: .device, devices: [a])
+    check(await waitUntil { world.water == 21 }, "verbunden")
+    world.app.suspend()
+    await pause()
+    let calls = a.device.calls.count, searches = world.searches, taken = world.app.lastDataAt
+    a.device.editState = { $0.measurements.waterTempC = 24 }
+    let result = await world.link.readOnce()
+    check(result?.0.measurements.waterTempC == 24, "liest den neuen Zustand")
+    check(Array(a.device.calls.dropFirst(calls)) == [.state, .settings], "nur Zustand und Einstellungen: \(a.device.calls.dropFirst(calls))")
+    check(a.device.executed.isEmpty, "kein Steuerbefehl")
+    check(world.searches == searches + 1, "eine bekannte Adresse, keine Suche")
+    check(world.water == 21 && world.app.lastDataAt == taken && world.isConnected, "die App selbst bleibt unberührt")
+
+    a.device.script[.state] = [.fail(.timeout)]
+    check(await world.link.readOnce() == nil, "keine Antwort: kein Stand")
+    a.device.script[.settings] = [.fail(.timeout)]
+    check(await world.link.readOnce() == nil, "ohne Grenzwerte und ohne Zwischenspeicher: kein Stand")
+    world.reachable = []
+    let before = world.searches
+    check(await world.link.readOnce() == nil && world.searches == before + 1, "nicht erreichbar: keine weitere Suche")
+    world.reachable = ["10.0.0.1"]
+
+    // Während der Abfrage auf das simulierte Gerät gewechselt: Die Antwort gehört nicht mehr dazu.
+    a.device.script[.state] = [.hold]
+    let late = Task { await world.link.readOnce() }
+    check(await waitUntil { a.device.isHolding(.state) }, "Abfrage läuft")
+    world.defaults.set(DeviceSource.mock.rawValue, forKey: DeviceSource.storageKey)
+    world.defaults.set(AppMode.developer.rawValue, forKey: AppMode.storageKey)
+    a.device.release(.state)
+    check(await late.value == nil, "Quelle gewechselt: Antwort verworfen")
+    check(!world.link.canReadOnce, "simuliertes Gerät: kein Hintergrund-Abruf")
+    world.close()
+
+    // Gerät mit Kopplung, aber ohne Token: nicht fragen.
+    let p = await entry("10.0.0.2", "P", water: 22, pairing: true)
+    let locked = World(source: .device, devices: [p])
+    check(await waitUntil { locked.needsPairing }, "Kopplung nötig")
+    check(await locked.link.readOnce() == nil && p.device.count(.state) == 0, "ohne Token keine Abfrage")
+    locked.close()
+
+    let fresh = World()
+    check(await fresh.link.readOnce() == nil && fresh.searches == 0, "nie eingerichtet: nichts")
+    fresh.close()
+}
+
 await testScriptedClient()
 await testSource()
 await testRecovery()
+await testSensorStatus()
 await testDeviceSwitch()
 await testSettingsDraft()
 await testSuspendResume()
@@ -688,5 +764,6 @@ await testEvents()
 await testSevenDays()
 await testDataAge()
 await testPairing()
+await testReadOnce()
 print("\(checks - failures) von \(checks) Prüfungen ok")
 if failures > 0 { exit(1) }

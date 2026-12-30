@@ -35,15 +35,6 @@ nonisolated enum ClimateRules {
         }
     }
 
-    static func effectText(_ state: ClimateState?) -> String? {
-        switch resolved(state).effect {
-        case .pumpCycleShortened: "Die Pumpe läuft kürzer."
-        case .pumpCycleExtended: "Die Pumpe läuft länger."
-        case .unknown: "Die Anlage passt sich an."
-        case .some(.none), nil: nil
-        }
-    }
-
     /// Anzeige nur bei vorhandenem Sensor: fehlender Status oder `not_installed` blendet aus; `error` und `missing` bleiben sichtbar (Ausfall).
     static func isShown(_ status: SensorStatus?) -> Bool {
         guard let status else { return false }

@@ -2,7 +2,7 @@ import Foundation
 
 /// Unterseiten der Einstellungen (N1, C63). Jede Seite hat eine eigene View-Datei in `Views/Settings/Pages/`.
 nonisolated enum SettingsPage: String, CaseIterable, Identifiable, Hashable, Sendable {
-    case device, notifications, limits, data, dosing, schedules, help, display
+    case device, herbs, notifications, limits, data, dosing, schedules, help, display
 
     var id: String { rawValue }
 
@@ -10,6 +10,7 @@ nonisolated enum SettingsPage: String, CaseIterable, Identifiable, Hashable, Sen
     var title: String {
         switch self {
         case .device: "Dein Herbs"
+        case .herbs: "Meine Kräuter"
         case .notifications: "Mitteilungen"
         case .limits: "Grenzen"
         case .data: "Daten und Grenzwerte"
@@ -24,6 +25,7 @@ nonisolated enum SettingsPage: String, CaseIterable, Identifiable, Hashable, Sen
     var intro: String? {
         switch self {
         case .device: "Name, Verbindung und Dünger."
+        case .herbs: "Was gerade in deinem Turm wächst."
         case .notifications: "Warnungen kommen nur, solange Herbs geöffnet ist."
         case .limits: "Außerhalb davon meldet sich dein Herbs."
         case .data: "Außerhalb dieser Grenzen löst das Gerät eine Warnung aus."
@@ -36,7 +38,7 @@ nonisolated enum SettingsPage: String, CaseIterable, Identifiable, Hashable, Sen
 
     var symbol: String {
         switch self {
-        case .device: "leaf"
+        case .device, .herbs: "leaf"
         case .notifications: "bell"
         case .limits: "slider.horizontal.3"
         case .data: "chart.line.uptrend.xyaxis"
@@ -52,11 +54,11 @@ nonisolated enum SettingsPage: String, CaseIterable, Identifiable, Hashable, Sen
 /// Ohne UI, damit Standard und Entwicklermodus klar getrennt und testbar bleiben.
 nonisolated enum SettingsMenu {
     /// Zeilen unter der Gerätekarte; „Dein Herbs“ öffnet die Karte selbst. Ohne Geräteeinstellungen (`hasSettings == false`: erste
-    /// Kopplung, Gerät nicht erreichbar) bleiben Hilfe und App. „Grenzen“ gibt es nur im Standardmodus (Entscheidung 70), der
+    /// Kopplung, Gerät nicht erreichbar) bleiben Kräuter (liegen nur auf dem iPhone), Hilfe und App. „Grenzen“ gibt es nur im Standardmodus (Entscheidung 70), der
     /// Entwicklermodus hat dafür Zahlenfelder unter „Daten und Grenzwerte“.
     static func items(mode: AppMode, hasSettings: Bool) -> [SettingsPage] {
-        guard hasSettings else { return [.help, .display] }
-        return [.notifications] + (mode == .developer ? [.data, .dosing, .schedules] : [.limits]) + [.help, .display]
+        guard hasSettings else { return [.herbs, .help, .display] }
+        return [.herbs, .notifications] + (mode == .developer ? [.data, .dosing, .schedules] : [.limits]) + [.help, .display]
     }
 
     /// Messwerte mit Regler auf der Seite „Grenzen“. Säuregrad und Licht nur, wenn schon eine Grenze gespeichert ist: Sie muss
@@ -66,7 +68,7 @@ nonisolated enum SettingsMenu {
         return (always + [.lux, .ph].filter(stored.contains)).filter { sensors?[$0] != .notInstalled }
     }
 
-    /// Messwerte der Unterliste „Daten und Grenzwerte“ in der Reihenfolge des Dashboards. Sensoren, die das Gerät
+    /// Reihenfolge der Messwerte im Dashboard und in der Unterliste „Daten und Grenzwerte“. Sensoren, die das Gerät
     /// als nicht verbaut meldet, erscheinen nicht. Ohne Statusangabe (`nil`) bleiben alle sichtbar.
     static let metricOrder: [Metric] = [.waterTempC, .ecMsCm, .ph, .levelPct, .airTempC, .airHumidityPct, .lux]
 
@@ -89,10 +91,12 @@ nonisolated enum SettingsMenu {
         var notificationsOn = false
         var calibrated = false
         var scheduleRows = 0
+        var herbs = 0
     }
 
     static func summary(_ page: SettingsPage, _ input: Summary) -> String {
         switch page {
+        case .herbs: input.herbs == 0 ? "" : "\(input.herbs)"
         case .notifications: input.notificationsOn ? "an" : "aus"
         case .dosing: input.calibrated ? "kalibriert" : "nicht kalibriert"
         case .schedules: input.scheduleRows == 1 ? "1 Eintrag" : "\(input.scheduleRows) Einträge"

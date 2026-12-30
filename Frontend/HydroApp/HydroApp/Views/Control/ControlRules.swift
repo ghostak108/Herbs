@@ -29,6 +29,11 @@ nonisolated enum ControlRules {
         return Swift.min(Swift.max(rounded, minVolumeMl), Swift.max(maxValue, minVolumeMl))
     }
 
+    /// Keine Antwort auf eine Dosis: Sie kann trotzdem gegeben worden sein.
+    static let unclearDose = "Unklar, ob die Dosis ankam. Tippe noch einmal auf „Dosieren“: Bei gleicher Menge wird nichts doppelt gegeben."
+    /// Keine Antwort auf den Stopp.
+    static let unconfirmedStop = "Der Stopp ist nicht bestätigt, die Düngerpumpe läuft vielleicht noch. Versuche es noch einmal, im Notfall zieh den Netzstecker."
+
     /// Wartezeit aus `details.retry_after_s` (z. B. bei `dosing_too_soon`).
     static func retryAfter(_ error: DeviceError) -> Int? {
         guard case .api(_, let body) = error, let value = body.error.details?["retry_after_s"]?.double else { return nil }

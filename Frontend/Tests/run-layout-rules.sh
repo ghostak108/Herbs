@@ -1,7 +1,7 @@
 #!/bin/bash
 # Regeln „Knöpfe ohne Sprung“ (H11a): Layout und Scrollposition dürfen sich beim Drücken nicht verändern.
 # 1) Keine Rückmeldekarte im Scrollinhalt (Overlay: `feedbackOverlay`), 2) keine bedingte ScrollView/Form/List,
-# 3) `.id(` an Containern nur an den zwei bekannten, geprüften Stellen.
+# 3) kein `.id(` an Ansichten.
 # Dazu Quelltext-Regeln zu Haptik und Nebenläufigkeit (C42).
 set -uo pipefail
 
@@ -17,11 +17,15 @@ check "keine Rückmeldekarte im Scrollinhalt (feedbackOverlay nutzen)" \
 check "keine bedingte ScrollView/Form/List (Inhalt wechseln, Container bleibt)" \
   "$(find "$VIEWS" -name '*.swift' -print0 | xargs -0 perl -0ne 'while (/\b(?:if|else)\b[^\n{]*\{\s*\n\s*(?:return\s+)?(?:ScrollView|List)\b/g) { print "$ARGV: bedingte ScrollView/List\n" }')"
 
-check ".id( nur in ContentView (Mac-Seitenwechsel) und WelcomeView (Seitenwechsel)" \
-  "$(grep -rn '\.id(' "$VIEWS" --include=*.swift | grep -vE 'ContentView.swift|Welcome/WelcomeView.swift')"
+check "kein .id( an Ansichten (baut sie neu, ungesicherte Entwürfe gehen verloren, C51)" \
+  "$(grep -rn '\.id(' "$VIEWS" --include=*.swift)"
 
 check "Seitenwechsel-Knöpfe der Startseite nur über StageNavigator (kein zweiter Einrast-Mechanismus)" \
   "$(grep -rnE 'setContentOffset|scrollTo\(' "$VIEWS/Views/Home" --include=*.swift | grep -vE 'StageScroller.swift')"
+
+# 200 % (C77): `callout` und kleiner erreichen sie bei accessibility2, Fließtext (`body`, `headline`) erst bei accessibility3.
+check "Schriftgrenze unter accessibility2 nur mit Begründung „Ausnahme 200 %:“ in der Zeile" \
+  "$(grep -rnE 'dynamicTypeSize\(\.\.\..*(x*[lL]arge|medium|x*[sS]mall|accessibility1)\b' "$VIEWS" --include=*.swift | grep -v 'Ausnahme 200 %:')"
 
 check "Haptik nur über Haptics.swift (sonst gilt der Schalter „Haptik“ nicht)" \
   "$(grep -rnE 'sensoryFeedback|FeedbackGenerator|CHHapticEngine' "$VIEWS" --include=*.swift | grep -v 'Shared/Design/Haptics.swift')"

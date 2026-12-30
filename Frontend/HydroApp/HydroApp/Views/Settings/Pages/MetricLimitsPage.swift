@@ -11,7 +11,7 @@ struct MetricLimitsPage: View {
             SettingsStatusSection()
             Section {
                 ThresholdRow(metric: metric, threshold: model.thresholdBinding(metric),
-                             notInstalled: app.state?.sensorStatus[metric] == .notInstalled)
+                             notInstalled: app.sensorStatus?[metric] == .notInstalled)
             } header: {
                 HerbsSectionTitle("Grenzwerte und Alarme")
             } footer: {
@@ -41,16 +41,12 @@ private struct ThresholdRow: View {
                 if notInstalled { Text("nicht verbaut").font(.caption).foregroundStyle(HydroColors.inkSecondary) }
             }
             AdaptiveStack(spacing: 12) {
-                field("Min", value: $threshold.min)
-                field("Max", value: $threshold.max)
+                LimitField(title: "Min", metric: metric, value: $threshold.min)
+                LimitField(title: "Max", metric: metric, value: $threshold.max)
             }
             .disabled(notInstalled)
         }
         .padding(.vertical, 2)
-    }
-
-    private func field(_ title: String, value: Binding<Double?>) -> some View {
-        LimitField(title: title, metric: metric, value: value)
     }
 }
 

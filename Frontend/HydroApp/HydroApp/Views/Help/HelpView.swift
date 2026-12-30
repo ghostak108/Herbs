@@ -18,7 +18,7 @@ struct HelpView: View {
         #else
         .searchable(text: $query, prompt: "Suchen, z. B. Pumpe")
         #endif
-        .dynamicTypeSize(...DynamicTypeSize.accessibility1)     // auch das Suchfeld, sonst passt kein Wort hinein
+        .dynamicTypeSize(...DynamicTypeSize.accessibility3)     // auch das Suchfeld, sonst passt kein Wort hinein
     }
 
     @ViewBuilder private var overview: some View {

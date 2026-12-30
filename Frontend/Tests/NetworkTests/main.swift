@@ -326,7 +326,7 @@ func testUnreadableState() async {
 
 func testTokenStore() {
     print("Schlüsselbund")
-    let store = TokenStore(service: "HydroApp.test.\(UUID().uuidString)")
+    let store = TokenStore(service: "HydroApp.test.\(UUID().uuidString)", usesDataProtection: false)
     let saved = store.save("abc", for: "hydro-test")
     guard saved else { print("  übersprungen: Schlüsselbund im Kommandozeilenprogramm nicht nutzbar"); return }
     check(store.token(for: "hydro-test") == "abc", "Token gelesen")

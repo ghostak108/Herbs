@@ -7,7 +7,7 @@ struct RangeTrack: View {
     /// Schmal für die Übersicht, breit für die pH-Skala.
     var slim = false
 
-    var body: some View { Track(gauge: gauge, level: level, scale: slim ? 0.55 : 1).dynamicTypeSize(...DynamicTypeSize.xxxLarge) }
+    var body: some View { Track(gauge: gauge, level: level, scale: slim ? 0.55 : 1).dynamicTypeSize(...DynamicTypeSize.xxxLarge) }     // Ausnahme 200 %: nur Bild
 }
 
 private struct Track: View {
@@ -33,7 +33,8 @@ private struct Track: View {
                     let lo = (gauge.bandLo ?? 0) * usable
                     let hi = (gauge.bandHi ?? 1) * usable
                     // Der Marker-Mittelpunkt läuft von `markerSize/2` bis `width - markerSize/2`; das Band liegt darauf.
-                    Capsule().fill(HydroColors.green.opacity(0.55))
+                    // Ein alter Stand zeigt nirgends Grün, wie bei den Ringen.
+                    Capsule().fill((level == .unknown ? HydroColors.inkSecondary : HydroColors.green).opacity(0.55))
                         .frame(width: max(hi - lo, 6), height: trackHeight)
                         .offset(x: lo + markerSize / 2)
                 }

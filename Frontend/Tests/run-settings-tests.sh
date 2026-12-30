@@ -12,8 +12,8 @@ swiftc "${SWIFT_FLAGS[@]}" -o "$OUT" \
   "$SRC"/Models/*.swift "$SRC"/Client/*.swift "$SRC/App/AppState.swift" \
   "$SRC/Views/Control/ControlRules.swift" "$SRC/Views/Control/ControlModel.swift" \
   "$SRC/Views/Care/CareRules.swift" "$SRC/Views/Care/AutoDosingRules.swift" "$SRC/Views/Home/HomeRules.swift" "$SRC/Views/Climate/ClimateRules.swift" "$SRC/Views/Home/PhRules.swift" "$SRC/Views/Home/ValueRules.swift" "$SRC/Views/Dashboard/TileAssessment.swift" \
-  "$SRC/App/AppMode.swift" "$SRC"/Views/Settings/SettingsMenu.swift "$SRC"/Views/Settings/SettingsRules.swift "$SRC"/Views/Settings/ThresholdRules.swift "$SRC"/Views/Settings/SettingsModel.swift "$SRC"/Views/Settings/CalibrationModel.swift \
-  "$FRONTEND/Tests/SettingsTests/main.swift" 2>&1 | grep -E "error|warning" | head -40 || true
+  "$SRC/App/AppMode.swift" "$SRC"/Views/Settings/SettingsMenu.swift "$SRC"/Views/Settings/HerbRules.swift "$SRC"/Views/Settings/HerbStore.swift "$SRC"/Views/Settings/SettingsRules.swift "$SRC"/Views/Settings/ThresholdRules.swift "$SRC"/Views/Settings/SettingsModel.swift "$SRC"/Views/Settings/CalibrationModel.swift \
+  "$FRONTEND/Tests/Support/ScriptedDeviceClient.swift" "$FRONTEND/Tests/SettingsTests/main.swift" 2>&1 | grep -E "error|warning" | head -40 || true
 
 "$OUT"
 

@@ -165,7 +165,7 @@ let fixtures: [String: Check] = [
         check(s.climateControl == ClimateSettings(enabled: true), "climate_control enabled")
         check(s.thresholds[.airPressureHpa]?.min == nil && s.thresholds[.waterLevelPct] != nil, "Schwellen der neuen Felder (null)")
         var patch = SettingsPatch(settingsRev: s.settingsRev)
-        patch.setClimateControlEnabled(false)
+        patch.set(["climate_control", "enabled"], to: .bool(false))
         let built = try? JSONValue(encoding: patch)
         check(built == .object(["settings_rev": .number(Double(s.settingsRev)), "climate_control": .object(["enabled": .bool(false)])]), "Patch climate_control.enabled")
     },
@@ -482,7 +482,7 @@ do {
 
     // Einschalten per PUT, Zustand folgt; kein Eingriff (Regel erst M3).
     var patch = SettingsPatch(settingsRev: try await mock.settings().settingsRev)
-    patch.setClimateControlEnabled(true)
+    patch.set(["climate_control", "enabled"], to: .bool(true))
     let saved = try await mock.updateSettings(patch)
     check(saved.climateControl == ClimateSettings(enabled: true), "climate_control gespeichert")
     let s2 = try await mock.state()

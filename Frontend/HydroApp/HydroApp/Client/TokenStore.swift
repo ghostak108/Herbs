@@ -5,11 +5,15 @@ import Security
 /// Nicht in `@AppStorage` oder Dateien: das Token gibt Steuerzugriff auf Pumpen.
 nonisolated struct TokenStore: Sendable {
     var service = "HydroApp.deviceToken"
+    /// Mac: derselbe geschützte Schlüsselbund wie auf dem iPhone statt des alten in einer Datei (TN3137), nur dort gilt „nur dieses Gerät“.
+    /// Er verlangt eine signierte App mit Schlüsselbund-Gruppe; unsignierte Testprogramme setzen `false`. Auf iOS ohne Wirkung.
+    var usesDataProtection = true
 
     private func query(_ deviceId: String) -> [String: Any] {
         [kSecClass as String: kSecClassGenericPassword,
          kSecAttrService as String: service,
-         kSecAttrAccount as String: deviceId]
+         kSecAttrAccount as String: deviceId,
+         kSecUseDataProtectionKeychain as String: usesDataProtection]
     }
 
     func token(for deviceId: String) -> String? {

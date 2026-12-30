@@ -20,6 +20,8 @@ final class ScriptedDeviceClient: DeviceClient {
         case cancelled
         /// Der gefährlichste Fall: Das Gerät führt den Befehl aus, aber die Antwort geht verloren (`.timeout`).
         case lostAnswer
+        /// Wie `lostAnswer`, aber die Verbindung reißt ab, statt dass die Zeit abläuft (`.disconnected`).
+        case brokenAnswer
     }
 
     let base: any DeviceClient
@@ -75,6 +77,7 @@ final class ScriptedDeviceClient: DeviceClient {
         case .fail(let error): throw error
         case .cancelled: throw CancellationError()
         case .lostAnswer: _ = try await body(); throw DeviceError.timeout
+        case .brokenAnswer: _ = try await body(); throw DeviceError.disconnected
         }
     }
 

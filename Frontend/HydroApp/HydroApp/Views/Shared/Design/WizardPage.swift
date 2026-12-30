@@ -10,6 +10,45 @@ struct WizardButton {
     let action: () -> Void
 }
 
+/// Rahmen um `WizardPage` mit dem Knopf zum Verlassen. Am Mac ohne Leisten des Systems: Titel und Knopf liegen auf dem Bild,
+/// sonst stünden oben und unten weiße Balken (C51).
+struct WizardShell<Content: View>: View {
+    let title: String
+    let closeTitle: String
+    /// iPhone und iPad: Symbol statt Wort, damit der Titel mittig steht.
+    var closeSymbol: String?
+    let close: () -> Void
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        #if os(macOS)
+        content
+            .safeAreaPadding(.top, 48)
+            .overlay(alignment: .top) {
+                Text(title).font(.herbsCardTitle).foregroundStyle(HydroColors.ink).accessibilityAddTraits(.isHeader)
+                    .frame(maxWidth: .infinity, minHeight: 48)
+                    .overlay(alignment: .leading) {
+                        Button(action: close) {
+                            Text(closeTitle).font(.hydroLabel).foregroundStyle(HydroColors.ink)
+                                .padding(.horizontal, 16).frame(height: 32)
+                                .background(HydroColors.card.opacity(0.9), in: Capsule()).contentShape(Capsule())
+                        }
+                        .buttonStyle(.plain).keyboardShortcut(.cancelAction).padding(.leading, 14)
+                    }
+            }
+        #else
+        NavigationStack {
+            content.toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(action: close) { if let closeSymbol { Image(systemName: closeSymbol) } else { Text(closeTitle) } }
+                        .accessibilityLabel(closeTitle)
+                }
+            }
+        }
+        #endif
+    }
+}
+
 /// Gemeinsamer Rahmen von Einrichtung und Kalibrierung (C55): oben ein Bild, das unter die Titelleiste läuft, darunter Fortschritt,
 /// Aussage und Eingaben, unten zwei feste Plätze für Knöpfe. Nur der Text scrollt; Bild und Knöpfe bleiben stehen.
 /// Mit offener Tastatur wird das Bild klein, und „Fertig“ steht in einer eigenen Zeile, damit es keinen Knopf verdeckt
@@ -27,6 +66,8 @@ struct WizardPage<Page: Equatable, Stage: View, Content: View>: View {
     let primary: WizardButton
     /// `nil` = Platz bleibt frei, damit der Hauptknopf nie springt.
     let secondary: WizardButton?
+    /// Merkt sich, wo der Finger auf dem Hauptknopf aufsetzte.
+    var touch: Binding<CGPoint> = .constant(.zero)
     /// Bekommt die Höhe von Statusleiste und Titelzeile.
     @ViewBuilder let stage: (CGFloat) -> Stage
     @ViewBuilder let content: Content
@@ -72,7 +113,7 @@ struct WizardPage<Page: Equatable, Stage: View, Content: View>: View {
         // Die durchsichtige Leiste vergisst die Titelschrift aus `HerbsNavigationBar`, deshalb hier noch einmal in Serifen.
         .toolbar {
             ToolbarItem(placement: .principal) {
-                Text(title).font(.herbsCardTitle).foregroundStyle(HydroColors.ink).dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                Text(title).font(.herbsCardTitle).foregroundStyle(HydroColors.ink).dynamicTypeSize(...DynamicTypeSize.xxxLarge)     // Ausnahme 200 %: Titel in der Leiste, wie vom System gedeckelt
                     .accessibilityAddTraits(.isHeader)
             }
         }
@@ -91,10 +132,14 @@ struct WizardPage<Page: Equatable, Stage: View, Content: View>: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Schritt \(step) von \(count)")
                 .font(.hydroCaption).foregroundStyle(HydroColors.inkSecondary)
-                .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+                .dynamicTypeSize(...DynamicTypeSize.accessibility2)
                 .contentTransition(.numericText())
-            ProgressView(value: Double(step), total: Double(count))
-                .tint(HydroColors.brand).accessibilityHidden(true)
+            // Eigener Balken: `ProgressView` wird am Mac grau, sobald das Fenster nicht vorn ist.
+            Capsule().fill(HydroColors.brand.opacity(0.15)).frame(height: 5)
+                .overlay(alignment: .leading) {
+                    GeometryReader { geo in Capsule().fill(HydroColors.brand).frame(width: geo.size.width * CGFloat(step) / CGFloat(count)) }
+                }
+                .accessibilityHidden(true)
         }
         .animation(reduceMotion ? nil : .smooth(duration: 0.3), value: step)
     }
@@ -107,7 +152,7 @@ struct WizardPage<Page: Equatable, Stage: View, Content: View>: View {
     private var bar: some View {
         VStack(spacing: 10) {
             if showsButtons {
-                button(primary)
+                button(primary).tracksTouch(touch)
                 if !keyboardUp {
                     button(secondary ?? WizardButton(title: "Zurück", kind: .secondary) {})
                         .opacity(secondary == nil ? 0 : 1).disabled(secondary == nil).accessibilityHidden(secondary == nil)
@@ -119,8 +164,8 @@ struct WizardPage<Page: Equatable, Stage: View, Content: View>: View {
             }
             #endif
         }
-        // Feste Leiste: bei größter Schrift nicht über die Hälfte des Bildschirms (der Text scrollt, die Leiste nicht).
-        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+        // Feste Leiste: 200 % und nicht mehr, sonst nähme sie die Hälfte des Bildschirms ein (der Text scrollt, die Leiste nicht).
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
         .padding(.horizontal, 24).padding(.top, 10).padding(.bottom, keyboardUp ? 0 : 12)
         .frame(maxWidth: 560).frame(maxWidth: .infinity)
         .background(HerbsColors.paper)
@@ -153,7 +198,7 @@ struct WizardStep<Content: View>: View {
             if let text { Text(text).font(.hydroBody).foregroundStyle(HydroColors.inkSecondary).fixedSize(horizontal: false, vertical: true) }
             content
         }
-        .dynamicTypeSize(...DynamicTypeSize.accessibility2)     // Fließtext nie größer als die Aussage
+        .dynamicTypeSize(...DynamicTypeSize.accessibility3)     // Fließtext nie größer als die Aussage
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

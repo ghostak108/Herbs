@@ -131,6 +131,14 @@ final class HistoryModel {
         await load(client: client, device: device, timeZone: timeZone)
     }
 
+    /// Vergisst Fehler, damit das nächste Laden sie sofort neu versucht. `false`, wenn es keine gab.
+    func forgetFailures() -> Bool {
+        guard !failures.isEmpty else { return false }
+        for metric in failures.keys { attempts[metric] = nil }
+        failures = [:]
+        return true
+    }
+
     /// - Parameter force: auch Diagramme, die noch frisch sind (Ziehen zum Aktualisieren).
     func load(client: any DeviceClient, device: Int, timeZone: TimeZone, force: Bool = false) async {
         if device != self.device {

@@ -122,25 +122,14 @@ nonisolated enum ThresholdRules {
         }
     }
 
-    /// Wovor eine Grenze warnt, in Alltagssprache.
+    /// Wovor eine Grenze warnt, in denselben Worten wie auf Start.
     static func word(for metric: Metric, bound: Bound) -> String {
-        switch (metric, bound) {
-        case (.waterTempC, .lower), (.airTempC, .lower): "zu kalt"
-        case (.waterTempC, .upper), (.airTempC, .upper): "zu warm"
-        case (.ecMsCm, .lower): "zu wenig Dünger"
-        case (.ecMsCm, .upper): "zu viel Dünger"
-        case (.ph, .lower): "zu sauer"
-        case (.ph, .upper): "zu basisch"
-        case (.levelPct, .lower): "zu wenig Wasser"
-        case (.levelPct, .upper): "zu voll"
-        case (.airHumidityPct, .lower): "zu trocken"
-        case (.airHumidityPct, .upper): "zu feucht"
-        case (.lux, .lower): "zu dunkel"
-        case (.lux, .upper): "zu hell"
-        case (.airPressureHpa, .lower): "zu niedriger Luftdruck"
-        case (.airPressureHpa, .upper): "zu hoher Luftdruck"
-        case (.waterLevelPct, .lower): "zu wenig Wasser"
-        case (.waterLevelPct, .upper): "zu voll"
+        let low = bound == .lower
+        return switch metric {
+        case .waterTempC, .ecMsCm, .ph, .lux: HomeRules.wording(metric, low: low, high: !low).word
+        case .airTempC, .airHumidityPct: HomeRules.airWording(metric, low: low).word
+        case .levelPct, .waterLevelPct: low ? "zu wenig Wasser" : "zu voll"
+        case .airPressureHpa: low ? "zu niedriger Luftdruck" : "zu hoher Luftdruck"
         }
     }
 

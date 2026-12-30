@@ -152,6 +152,8 @@ extension AnyTransition {
 extension EnvironmentValues {
     /// Schmuckbewegung in diesem Bereich ruht (Symbole, rollende Zahlen). Gesetzt von `HomeView` für die Werte-Karten.
     @Entry var decorResting = false
+    /// Willkommen oder die Einrichtung verdeckt die App: Das Aufrichten auf Start wartet so lange.
+    @Entry var firstRunCovers = false
 }
 
 extension View {

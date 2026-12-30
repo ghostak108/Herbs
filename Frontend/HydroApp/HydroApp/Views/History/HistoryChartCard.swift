@@ -112,7 +112,7 @@ struct HistoryChart: View {
     var body: some View {
         scaled
             // Achsenbeschriftung bleibt lesbar, wächst aber nicht über die Diagrammfläche hinaus.
-            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)     // Ausnahme 200 %: Achsen; Werte und Zeitraum stehen groß in der Karte
             .frame(height: min(chartHeight, Self.maxHeight))
             // Neue Daten sofort zeigen: Das Umformen Hunderter Marken in die neue Kurve blockiert den Hauptthread (C45).
             .transaction { $0.animation = nil }

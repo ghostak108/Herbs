@@ -29,7 +29,7 @@ struct CardRow: View {
         }
         .multilineTextAlignment(.leading)
         .frame(minHeight: 48)
-        .dynamicTypeSize(...DynamicTypeSize.accessibility1)     // nie größer als der Seitentitel
+        .dynamicTypeSize(...DynamicTypeSize.accessibility3)     // nie größer als der Seitentitel
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }
@@ -51,7 +51,7 @@ struct CardPage<Content: View>: View {
             .frame(maxWidth: 720)
             .frame(maxWidth: .infinity)
             // Fließtext nie größer als der Seitentitel.
-            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+            .dynamicTypeSize(...DynamicTypeSize.accessibility3)
         }
     }
 }

@@ -45,13 +45,18 @@ struct CardBackground: ViewModifier {
             .foregroundStyle(HydroColors.ink)
             .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(HydroColors.card, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-            .background((tint ?? .clear).opacity(0.14), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+            .background {
+                // Schatten nur unter der Karte, nicht unter ihrem Inhalt (C81).
+                let shape = RoundedRectangle(cornerRadius: 24, style: .continuous)
+                shape.fill(HydroColors.card)
+                    .background((tint ?? .clear).opacity(0.14), in: shape)
+                    .compositingGroup()
+                    .shadow(color: scheme == .light ? .black.opacity(0.08) : .clear, radius: 10, y: 3)
+            }
             .overlay {
                 RoundedRectangle(cornerRadius: 24, style: .continuous)
                     .strokeBorder(tint?.opacity(0.6) ?? HydroColors.edge, lineWidth: tint == nil ? 1 : 1.5)
             }
-            .shadow(color: scheme == .light ? .black.opacity(0.08) : .clear, radius: 10, y: 3)
     }
 }
 

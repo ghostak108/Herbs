@@ -164,13 +164,15 @@ func run() async {
         check(reason == .pumpOff || l.rest == (full.detail.map { " · " + $0 } ?? ""), "Sperre \(reason): Handlung vollständig")
     }
     // Ein Tipp auf Pause oder Weiter darf nichts verschieben: alle Sätze dazwischen passen in eine Zeile (gerechnet: höchstens 46 Zeichen).
+    // Läuft die Düngerpumpe, sagt die Karte das, egal wer die Dosis auslöste; alter Stand nie grün (C04).
+    check(AutoDosingRules.line(nil, settings: nil, calm: true, dosing: true, data: .current, now: wed, timeZone: utc) == CareLine(.good, "Dünger wird gegeben"), "Düngen läuft")
+    check(AutoDosingRules.line(nil, settings: nil, calm: true, dosing: true, data: .offline, now: wed, timeZone: utc).level != .good, "Düngen läuft, alter Stand")
     let tapped = CareRules.reservedWater + AutoDosingRules.reservedLines + ScheduleTemplate.allCases.flatMap { CareRules.reservedPlan($0.schedules()) }
     check(tapped.allSatisfy { ($0.word + $0.rest).count <= 46 }, "Sätze nach einem Tipp bleiben kurz: \(tapped.map { ($0.word + $0.rest).count })")
     for mode in [CirculationMode.auto, .on, .off, .unknown] {
         let a = CareRules.waterActions(for: mode, running: false, blocked: true)
         check(a.primary == nil && !a.more.contains(.on), "Trockenlaufschutz \(mode): „Was tun?“ statt gesperrtem Knopf, kein Einschalten")
     }
-    check(CareRules.primaryIsPause(.auto) && CareRules.primaryIsPause(.on) && !CareRules.primaryIsPause(.off) && !CareRules.primaryIsPause(.failsafe), "E3 Pause nur bei laufender Pumpe")
     var shifted = ScheduleTemplate.always.schedules(); shifted[0].startLocal = "07:00"
     check(ScheduleTemplate.matching(shifted) == nil, "eigene Zeit: keine Vorlage")
     var off = ScheduleTemplate.always.schedules(); off[0].enabled = false
@@ -191,16 +193,13 @@ func run() async {
     func circ(on: Bool, _ mode: CirculationMode, _ reason: CirculationReason) -> Circulation {
         Circulation(on: on, mode: mode, reason: reason, sinceUtc: Date())
     }
-    check(CareRules.circulationStatus(circ(on: true, .auto, .schedule)).level == .good, "läuft nach Zeitplan: gut")
-    check(CareRules.circulationStatus(circ(on: false, .auto, .schedule)).headline.contains("Pause"), "Zeitplanpause")
-    check(CareRules.circulationStatus(circ(on: false, .off, .manual)).headline == "Das Wasser ist pausiert"
-          && CareRules.circulationStatus(circ(on: false, .off, .manual)).detail?.contains("kein Wasser") == true, "E3 Pausenpille")
-    check(CareRules.circulationStatus(circ(on: false, .off, .manual)).level == .notice, "von Hand aus: Hinweis")
-    check(CareRules.circulationStatus(circ(on: true, .on, .manual)).detail?.contains("Zurück zum Zeitplan") == true, "von Hand an: Hinweis auf Zeitplan")
-    check(CareRules.circulationStatus(circ(on: false, .failsafe, .failsafe)).level == .action, "Sicherheitsmodus: handeln")
-    check(CareRules.circulationStatus(circ(on: false, .unknown, .manual)).level == .unknown, "unbekannt bleibt unbekannt")
+    let onBreak = water(c(false, .auto, .schedule)), held = water(c(false, .off, .manual)), permanent = water(c(true, .on, .manual))
+    check(onBreak.level == .good && onBreak.word == "Macht Pause", "Zeitplanpause: gut (\(onBreak.word)\(onBreak.rest))")
+    check(held.level == .notice && held.word == "Pausiert" && held.rest.contains("endet von selbst"), "von Hand aus: Hinweis, auch ohne Restzeit")
+    check(permanent.level != .unknown && permanent.rest.count > 3 && permanent != water(c(true, .auto, .schedule)), "von Hand an: eigener Satz (\(permanent.word)\(permanent.rest))")
     // C06: ehrliche Anzeigen
-    check(CareRules.circulationStatus(circ(on: false, .off, .dryRunProtection)).detail?.contains("startet sie wieder") == false, "Tank leer in der Pause: kein Startversprechen")
+    let dryPause = water(c(false, .off, .dryRunProtection))
+    check(dryPause.rest.contains("Pause eingestellt") && !dryPause.rest.contains("startet sie wieder"), "Tank leer in der Pause: kein Startversprechen")
     let paused = Circulation(on: false, mode: .off, reason: .manual, sinceUtc: Date(), remainingS: 3600)
     let received = Date()
     check(CareRules.pauseRemaining(paused, receivedAt: received, now: received.addingTimeInterval(600)) == 3000, "Restzeit zählt ab Empfang")
@@ -214,14 +213,7 @@ func run() async {
     check(!AutoDosingRules.purposeText(wanted).contains("düngt von selbst") && !AutoDosingRules.purposeText(nil).contains("düngt von selbst"), "Automatik ohne Werte verspricht nichts")
     let complete = AutoDosingSettings(enabled: true, targetEcMsCm: 1.2, bandMsCm: 0.2, doseMl: 1, mixWaitS: 600, maxDosesPerHour: 2, maxMlPerDay: 10)
     check(AutoDosingRules.setupNotice(complete) == nil && AutoDosingRules.purposeText(complete).contains("düngt von selbst"), "Automatik mit Werten: eingerichtet")
-    check(CareRules.circulationStatus(circ(on: false, .auto, .dryRunProtection), levelUnclear: true).headline.contains("unklar"), "Füllstand unklar: nicht „nachfüllen“")
     check(CareRules.switchOnBlocked(circ(on: false, .auto, .dryRunProtection)) && !CareRules.switchOnBlocked(circ(on: false, .auto, .schedule)), "Einschalten beim Trockenlaufschutz gesperrt")
-    for on in [true, false] {
-        let f = CareRules.circulationStatus(circ(on: on, .failsafe, .failsafe))
-        check(!(f.headline + (f.detail ?? "")).contains("angehalten") && f.headline.contains(on ? "läuft" : "Pause"), "Sicherheitsmodus on=\(on): \(f.headline)")
-    }
-    let dry = CareRules.circulationStatus(circ(on: false, .auto, .dryRunProtection))
-    check(dry.headline == "Wasser nachfüllen" && dry.level == .action, "Tank leer im Zeitplan: \(dry.headline)")
     let failsafeMessage = MessageRules.presentation(for: DeviceEvent(tUtc: Date(), type: "failsafe_entered", data: [:]))
     check(!(failsafeMessage.title + (failsafeMessage.detail ?? "")).contains("angehalten"), "Meldung Sicherheitsmodus: \(failsafeMessage.detail ?? "-")")
     // 4. Fehlertexte in Alltagssprache
@@ -345,6 +337,17 @@ func run() async {
     check(CirculationPlan.nextRun([plain], after: at(0, 23, 0), timeZone: berlin) == at(1, 6, 0), "Dauerlauf: nächster Fensterbeginn")
     var weekend = plain; weekend.days = [.sat]
     check(CirculationPlan.nextRun([weekend], after: at(0, 12, 0), timeZone: berlin) == at(5, 6, 0), "nur Samstag: nächster Samstag (14.12. + 5 Tage)")
+    // C66: Die Suche hört beim ersten Treffer einer Zeile auf, muss aber über alle Zeilen den frühesten finden.
+    var early = plain; early.startLocal = "08:00"; early.endLocal = "09:00"
+    for rows in [[weekend, plain, early], [early, plain, weekend]] {
+        check(CirculationPlan.nextRun(rows, after: at(0, 7, 0), timeZone: berlin) == at(0, 8, 0), "mehrere Zeilen: der früheste, egal in welcher Reihenfolge")
+    }
+    var night = plain; night.startLocal = "22:00"; night.endLocal = "02:00"; night.cycle = CirculationCycle(onS: 900, offS: 2700)
+    check(CirculationPlan.nextRun([night], after: at(1, 0, 30), timeZone: berlin) == at(1, 1, 0), "nach Mitternacht: Lauf aus dem Fenster von gestern")
+    // Lord-Howe-Insel, 3.10.2027: 2:00 bis 2:30 Uhr gibt es nicht, der Kalender weicht auf den Folgetag aus. Richtig ist 02:58:15 Ortszeit.
+    let gapRow = CirculationSchedule(id: "g", enabled: true, days: Weekday.week, startLocal: "12:14", endLocal: "09:40", cycle: CirculationCycle(onS: 1965, offS: 0))
+    check(CirculationPlan.nextRun([gapRow], after: Date(timeIntervalSince1970: 1_822_492_610), timeZone: TimeZone(identifier: "Australia/Lord_Howe")!)
+          == Date(timeIntervalSince1970: 1_822_492_695), "Zeitumstellung: ausgewichene Uhrzeit beendet die Suche nicht")
     check(CirculationPlan.nextRun([], after: at(0, 12, 0), timeZone: berlin) == nil, "ohne Zeilen: nil")
     var offRow = plain; offRow.enabled = false
     check(CirculationPlan.nextRun([offRow], after: at(0, 12, 0), timeZone: berlin) == nil, "nur abgeschaltete Zeile: nil")

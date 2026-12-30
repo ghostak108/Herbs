@@ -7,6 +7,8 @@ enum HerbsColors {
     static let green = Color("HerbsGreen")
     /// Verlaufsende und Fläche für kleinen Text auf Grün.
     static let greenDeep = Color("HerbsGreenDeep")
+    /// Farbton der iPad-Seitenleiste: trägt weiße Schrift (Auswahl) und zeichnet zugleich die übrigen Symbole (C51).
+    static let sidebar = Color("HerbsSidebar")
     /// Text, Logo und Linien auf Grün; Fläche des Pillen-Buttons.
     static let cream = Color("HerbsCream")
     /// Text auf dem Creme-Button.
@@ -32,9 +34,9 @@ extension Font {
 }
 
 extension View {
-    /// Kartenüberschrift: `herbsCardTitle`, bei den größten Schriftstufen auf etwa 33 pt gedeckelt, damit sie
-    /// kleiner bleibt als der Seitentitel (der ist in `HerbsNavigationBar` auf 40 pt gedeckelt). Bis `xxxLarge` unverändert.
+    /// Kartenüberschrift: `herbsCardTitle`, bei den größten Schriftstufen auf 40 pt (235 %) gedeckelt, damit sie
+    /// kleiner bleibt als der Seitentitel (der ist in `HerbsNavigationBar` auf 48 pt gedeckelt). Bis `xxxLarge` unverändert.
     func herbsCardTitleStyle() -> some View {
-        font(.herbsCardTitle).dynamicTypeSize(...DynamicTypeSize.accessibility2)
+        font(.herbsCardTitle).dynamicTypeSize(...DynamicTypeSize.accessibility3)
     }
 }

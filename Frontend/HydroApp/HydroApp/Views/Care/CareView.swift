@@ -30,10 +30,10 @@ private struct CareContent: View {
                 if let state = app.state {
                     // Alle halbe Minute neu rechnen, damit Restzeit, nächster Lauf und die Marke im Band nicht veralten.
                     TimelineView(.periodic(from: .now, by: 30)) { timeline in
-                        VStack(spacing: 16) {
+                        WideColumns {
                             waterCard(state, now: timeline.date).staggeredAppear(index: 0)
                             dosingCard(state, now: timeline.date).staggeredAppear(index: 1)
-                            planCard(state.actuators.circulation, now: timeline.date).staggeredAppear(index: 2)
+                            planCard(state.actuators.circulation, now: timeline.date).staggeredAppear(index: 2).fullWidthInColumns()
                         }
                     }
                 } else {
@@ -41,7 +41,7 @@ private struct CareContent: View {
                 }
             }
             .padding()
-            .frame(maxWidth: 720)
+            .frame(maxWidth: 1040)
             .frame(maxWidth: .infinity)
         }
         .background(HerbsColors.paper)
@@ -80,10 +80,21 @@ private struct CareContent: View {
     }
 
     private func dosingCard(_ state: DeviceState, now: Date) -> some View {
-        CareCard(title: "Düngen",
-                 line: AutoDosingRules.line(state.autoDosing, settings: app.settings, calm: nothingToDo, data: app.dataStatus, now: now, timeZone: app.deviceTimeZone),
-                 reserved: app.settings?.autoDosing?.enabled == true ? AutoDosingRules.reservedLines : []) {
-            LinkRow(title: "Düngen einstellen") { showDosing = true }
+        let running = state.actuators.dosing.state == .running
+        func line(dosing: Bool) -> CareLine {
+            AutoDosingRules.line(state.autoDosing, settings: app.settings, calm: nothingToDo, dosing: dosing, data: app.dataStatus, now: now, timeZone: app.deviceTimeZone)
+        }
+        // Der Satz ohne laufende Pumpe hält seinen Platz frei: Beim Stoppen rückt sonst die Karte darunter.
+        return CareCard(title: "Düngen", line: line(dosing: running),
+                        reserved: [line(dosing: false)] + (app.settings?.autoDosing?.enabled == true ? AutoDosingRules.reservedLines : [])) {
+            // Beide Plätze sind immer da, die Karte ändert ihre Höhe nicht. „Stoppen“ ist nie gesperrt (C04).
+            ZStack {
+                LinkRow(title: "Düngen einstellen") { showDosing = true }
+                    .opacity(running ? 0 : 1).disabled(running).accessibilityHidden(running)
+                Button { Task { await model.stopDosing(plainLanguage: true) } } label: { Label("Düngen stoppen", systemImage: "stop.fill").frame(maxWidth: .infinity) }
+                    .buttonStyle(PillButtonStyle(kind: .alert, compact: true))
+                    .opacity(running ? 1 : 0).disabled(!running).accessibilityHidden(!running)
+            }
         }
     }
 
@@ -109,14 +120,13 @@ private struct CareCard<Content: View>: View {
     var body: some View {
         HerbsCard(ornament: false) {
             VStack(alignment: .leading, spacing: 12) {
-                StatusHeader(title: title, status: status(line), reserved: reserved.map(status))
+                StatusHeader(title: title, status: .init(line), reserved: reserved.map { .init($0) })
                 content
             }
+            .frame(maxHeight: .infinity, alignment: .topLeading)     // nebeneinander gleich hoch (`WideColumns`)
         }
         .accessibilityElement(children: .contain)
     }
-
-    private func status(_ line: CareLine) -> StatusHeader.Status { .init(level: badgeLevel(line.level), word: line.word, rest: line.rest) }
 }
 
 /// Leise Zeile mit Pfeil am Fuß einer Karte, öffnet das Blatt dahinter.
@@ -285,7 +295,7 @@ private struct DosingSheet: View {
             // Alle halbe Minute neu rechnen, damit „vor 12 Minuten“ und „nächste Messung“ nicht veralten.
             TimelineView(.periodic(from: .now, by: 30)) { timeline in VStack(alignment: .leading, spacing: 12) {
                     status(app.state?.autoDosing, now: timeline.date)
-                    if let note = AutoDosingRules.planNote(app.settings, now: timeline.date, timeZone: timeZone) {
+                    if let note = AutoDosingRules.planNote(app.settings, now: timeline.date, timeZone: app.deviceTimeZone) {
                         Label(note, systemImage: "calendar").font(.hydroBody).foregroundStyle(HydroColors.ink)
                     }
                 }
@@ -305,7 +315,7 @@ private struct DosingSheet: View {
                 StatusBadge(badgeLevel(setup.level), "Noch nicht eingerichtet")
                 if let detail = setup.detail { Text(detail).font(.hydroBody).foregroundStyle(HydroColors.ink) }
             }
-        } else if let text = AutoDosingRules.summary(auto, now: now, timeZone: timeZone), auto?.state != .off {
+        } else if let text = AutoDosingRules.summary(auto, now: now, timeZone: app.deviceTimeZone), auto?.state != .off {
             // Tropfen nur, wenn gerade etwas passiert; sonst genügt das Zustandsabzeichen (Symbol + Wort + Farbe).
             let current = app.dataStatus == .current
             let level = HomeRules.shown(text.level, data: app.dataStatus)
@@ -323,19 +333,14 @@ private struct DosingSheet: View {
                 }
                 StatusBadge(badgeLevel(level), current ? text.title : "Zuletzt: \(text.title)")
                 if current, let detail = text.detail { Text(detail).font(.hydroBody).foregroundStyle(HydroColors.ink) }
-                if let last = AutoDosingRules.lastDoseText(auto, now: now, timeZone: timeZone) {
+                if let last = AutoDosingRules.lastDoseText(auto, now: now, timeZone: app.deviceTimeZone) {
                     Label(last, systemImage: "clock").font(.hydroLabel).foregroundStyle(HydroColors.inkSecondary)
-                }
-                if let today = AutoDosingRules.todayText(auto) {
-                    Label(today, systemImage: "drop").font(.hydroLabel).foregroundStyle(HydroColors.inkSecondary)
                 }
             }
         } else {
             Text(AutoDosingRules.purposeText(app.settings?.autoDosing)).font(.hydroBody).foregroundStyle(HydroColors.inkSecondary)
         }
     }
-
-    private var timeZone: TimeZone { app.settings.flatMap { TimeZone(identifier: $0.timezone) } ?? .current }
 }
 
 /// Auswahl-Blatt für den Rhythmus: Beschreibungen stehen hier, die Pflege-Seite bleibt ruhig. Ein Tipp wählt den Rhythmus; ein eigener Zeitplan wird erst nach Rückfrage ersetzt.

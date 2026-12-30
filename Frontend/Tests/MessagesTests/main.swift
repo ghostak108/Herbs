@@ -126,7 +126,6 @@ check(earlyRead.readUntil == a.tUtc, "Grenze kommt nur aus gültigen Uhrzeiten")
 check(MessagesRules.markAllRead([early], in: .empty).readUntil == nil, "Nur Ereignisse ohne Uhrzeit: keine Grenze 1970")
 
 check(MessageRules.dayTitle(.distantPast) == "Uhrzeit unbekannt" && EventRules.timeText(early.tUtc) == "Uhrzeit unbekannt", "Nie „1970“ in der Anzeige")
-check(MessageRules.dayInSentence(t0, now: t0) == "heute" && MessageRules.dayInSentence(t0, now: t0.addingTimeInterval(5 * 86_400)) == MessageRules.dayTitle(t0, now: t0.addingTimeInterval(5 * 86_400)), "Tag im Satz: heute klein, Datum unverändert")
 // C08: Schaltungen nach Plan ausblenden, alles andere an der Pumpe bleibt.
 let planned = ev("circulation_changed", ["reason": .string("schedule")])
 let notable = ["manual", "failsafe", "dry_run_protection", "neu"].map { ev("circulation_changed", ["reason": .string($0)]) }

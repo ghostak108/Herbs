@@ -2,7 +2,7 @@ import Foundation
 
 // Verwaltung der Meldungen im Standardmodus (Q5a): Schweregrad, lokaler „gelesen“-Zustand, Zählung ungelesener
 // wichtiger Meldungen und Ziel je Meldung. Reine Funktionen ohne UI; die Texte kommen weiter aus
-// `MessageRules`. Die Oberfläche (Gruppen, Badge, Tippen) folgt in Q5b.
+// `MessageRules`.
 
 /// Dringlichkeit einer Meldung. Immer mit Symbol und Wort zeigen, nie nur über die Farbe.
 nonisolated enum MessageSeverity: Int, Sendable, Comparable, Hashable, CaseIterable {

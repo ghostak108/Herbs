@@ -7,8 +7,6 @@ struct DashboardView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage("levelDisplayMode") private var levelMode: LevelDisplayMode = .switchOnly
 
-    /// Reihenfolge der Kacheln.
-    private let tileOrder: [Metric] = [.waterTempC, .ecMsCm, .ph, .levelPct, .airTempC, .airHumidityPct, .lux]
     /// Mindestbreite einer Kachel wächst mit der Schriftgröße: bei großer Schrift entsteht eine einzige Spalte.
     @ScaledMetric(relativeTo: .body) private var tileMinWidth: CGFloat = 165
     private var columns: [GridItem] { [GridItem(.adaptive(minimum: tileMinWidth), spacing: 12, alignment: .top)] }
@@ -53,7 +51,7 @@ struct DashboardView: View {
                 AlarmSection(alarms: state.alarms)
 
                 BalancedGrid(minWidth: tileMinWidth) {
-                    ForEach(tileOrder) { metric in
+                    ForEach(SettingsMenu.metricOrder) { metric in
                         MetricTile(
                             metric: metric,
                             value: state.measurements[metric],

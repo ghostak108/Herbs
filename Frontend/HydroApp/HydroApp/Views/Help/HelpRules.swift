@@ -103,19 +103,6 @@ nonisolated enum HelpTopic: String, CaseIterable, Identifiable, Hashable, Sendab
         }
     }
 
-    /// Abgelehnter Steuerbefehl (HTTP 409). `nil` = kein Sperrgrund.
-    static func forCommand(_ code: String) -> HelpTopic? {
-        switch code {
-        case "dosing_busy": .doseBusy
-        case "dosing_too_soon": .doseTooSoon
-        case "dosing_limit_reached": .doseLimit
-        case "not_calibrated": .notCalibrated
-        case "circulation_off": .pumpOff
-        case "dry_run_protection": .tankEmpty
-        default: nil
-        }
-    }
-
     /// Hilfe zu einer Meldung; `nil` = es ist nichts zu tun, die Zeile bekommt keinen Link.
     static func forEvent(_ event: DeviceEvent) -> HelpTopic? {
         let d = event.data
@@ -361,4 +348,15 @@ nonisolated enum Glossary {
     }
 
     private static let tds = GlossaryEntry(term: "TDS", text: "Derselbe Wert wie der Nährstoffgehalt (EC), umgerechnet in ppm (gelöste Teile). Verschiedene Messgeräte rechnen unterschiedlich um.")
+}
+
+extension HomeAction {
+    /// Hilfe zu einem Knopf auf Start und in den Meldungen; `nil` = der Knopf handelt selbst.
+    nonisolated var helpTopic: HelpTopic? {
+        switch self {
+        case .alarmHelp(let code): .forAlarm(code)
+        case .blockHelp(let reason): .forBlock(reason)
+        case .resumePump, .choosePlan: nil
+        }
+    }
 }

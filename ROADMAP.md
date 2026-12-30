@@ -1,62 +1,55 @@
 # Roadmap
 
-Stand: 25. Dezember 2026. Dieses Dokument wird bei jedem größeren Schritt aktualisiert.
+Stand: 30. Dezember 2026. Ich passe die Liste nach jedem größeren Schritt an.
 
-Legende: ✅ fertig · 🔄 läuft · ⬜ offen
+## App
 
-## 1. App (iPhone und Mac)
+- [x] Schnittstelle zum Gerät festgelegt, simuliertes Gerät zum Testen
+- [x] Start, Pflege, Verlauf, Meldungen, Einstellungen und Hilfe
+- [x] Entwicklermodus mit Rohwerten und Steuerung
+- [x] Verbindung mit Suche im WLAN und PIN (bisher nur gegen das Fake-Gerät getestet)
+- [x] Neues Design in Grün und Sand, hell und dunkel
+- [x] iPad und Mac mit eigener Aufteilung
+- [x] Große Schrift, Kontraste und VoiceOver (VoiceOver von Hand fehlt noch)
+- [x] „Meine Kräuter“
+- [x] Widget für Home- und Sperrbildschirm
+- [ ] Alles einmal gründlich auf dem iPhone testen
+- [ ] Erinnerungen für Wasserwechsel und Reinigung
+- [ ] Pumpe nach Temperatur und Luftfeuchte steuern
+- [ ] Profile für einzelne Kräuter
+- [ ] Gesamtabnahme
 
-| Schritt | Inhalt | Stand |
-|---|---|---|
-| Phase 0–2 | Setup, API-Vertrag v1, Modelle, `DeviceClient`, Mock, Fixtures | ✅ |
-| Phase 3–6 | Dashboard, Verlauf (Swift Charts, LTTB), Steuerung, Einstellungen und Kalibrierung | ✅ |
-| Phase 7 | Echte Anbindung: Bonjour, REST, WebSocket, PIN-Kopplung | ✅ (gegen Fake-Gerät getestet) |
-| Phase 8 | Politur, Gerätetest auf dem iPhone, Ereignisse | ✅ |
-| Phase 9–13 | Modus-Schalter, Startbild, einfache Steuerung, Pumpenzyklen, automatische Düngung | ✅ |
-| Phase H | Marke **Herbs**, Willkommensseiten, neues Design, Start-Bühne | ✅ |
-| Plan Q und Endspurt | Qualitätsrunde, geführte Einrichtung, Pumpe mit Pause-Knopf, Karten „Luft“ und „Licht“ mit Verlaufskurven (nur mit Sensor) | 🔄 (als Nächstes: Pumpe automatisch nach Klima, Zentrale „Anlage läuft von selbst“) |
-| Zuverlässigkeit | Gesamtprüfung mit neuem Arbeitsplan, Verbindung und Gerätewechsel abgesichert, alte oder unlesbare Werte nie als „live“, eindeutige Ereignisse, Fake-Gerät für Tests am echten iPhone | ✅ (gegen Fake-Gerät und Mock geprüft) |
-| Redesign | Neue Farben hell und dunkel, Start, Pflege, Verlauf, Meldungen, Einstellungen und Hilfe neu, Entwicklermodus aufgeräumt, ab iOS 26 und macOS 26 | 🔄 (als Nächstes: Feinschliff und Schlussprüfung) |
-| Phase 14–17 | Weitere Funktionen, Klimaautomatik der Pumpe, Datenexport | ⬜ |
-| Phase 18 | Gesamtabnahme auf allen Geräten, Mac-Fenster | ⬜ |
+## Hardware
 
-## 2. Hardware
-
-- [x] Architektur V5: 5 V über USB-C, Ultra-Budget
+- [x] Teile ausgesucht, Pins gegen die Datenblätter geprüft
 - [x] Stückliste mit Preisen
-- [x] Tauchpumpe ausgewählt, Pinbelegung gegen Datenblätter geprüft
-- [x] Versorgung überarbeitet: 5-V-Netzteil mit Hohlstecker und Sicherung statt USB-C
+- [x] Schaltplan und Lochraster-Plan
 - [ ] Fehlende Teile bestellen
-- [ ] Teile vermessen
-- [ ] Lochraster-Plan und Aufbau
+- [ ] Löten, verdrahten, messen
 
-## 3. CAD und 3D-Druck
+## 3D-Druck
 
-- [x] Erste FeatureScripts: Pumpenhalterung, ESP32-Gehäuse
 - [x] Erster Turm gedruckt
-- [ ] Neuer Tank (V2)
+- [x] Passringe und Dichtprobe konstruiert
+- [ ] Passringe und Dichtprobe drucken
+- [ ] Neuer Tank
 - [ ] Elektronikbox neben dem Turm
-- [ ] Echte Maße der bestellten Teile einarbeiten
-- [ ] Passringe und Dichtprobe
 
-## 4. Firmware (ESP32)
+## Firmware
 
-Regeln und Stand: [docs/FIRMWARE-WORKFLOW.md](docs/FIRMWARE-WORKFLOW.md). Der Quelltext ist noch nicht in diesem Repo.
+Der Code ist noch nicht in diesem Repo. Regeln und Stand: [docs/FIRMWARE-WORKFLOW.md](docs/FIRMWARE-WORKFLOW.md)
 
-- [x] Grundgerüst, Zeitpläne und Zeitzone (39 Tests am Mac, noch nicht auf dem Board)
-- [x] Einstellungen, Alarme, Gerätezustand und Dosierlogik mit Grenzen (137 Tests am Mac, noch nicht auf dem Board)
+- [x] Zeitpläne, Einstellungen, Alarme und Dosierlogik (137 Tests am Mac, noch nicht auf dem Board)
 - [ ] Sensoren am Board
-- [ ] WLAN, mDNS `hydro.local`, Kopplung per PIN
-- [ ] Zeitpläne und Dosierung mit Sicherheitsgrenzen
-- [ ] Gemeinsamer Test App ↔ ESP32
+- [ ] WLAN und Kopplung mit PIN
+- [ ] App und Gerät zusammen testen
+- [ ] Umwälzpumpe
+- [ ] Verlauf im Gerät speichern
+- [ ] Dosierpumpe, erst mit Wasser
+- [ ] Automatisch düngen
 
-## 5. Test
+## Betrieb
 
-- [ ] Trockentest ohne Wasser
-- [ ] Test mit Wasser statt Dünger
-- [ ] Dauertest
-- [ ] Erst danach: Dünger
-
-## 6. Später
-
-BLE-Provisioning, Updates über WLAN (OTA), Android-Fallback über ein Web-Dashboard, Fernzugriff.
+- [ ] Eine Woche nur mit Wasser
+- [ ] Kräuter einsetzen und von Hand düngen
+- [ ] Erst danach: Dünger automatisch

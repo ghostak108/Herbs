@@ -309,10 +309,10 @@ thresholdRuleChecks()
 /// Menüaufbau der Einstellungen (N1): Standard und Entwicklermodus getrennt, Sensoren ohne Gerätewert fehlen.
 func menuChecks() {
     let std = SettingsMenu.items(mode: .standard, hasSettings: true), dev = SettingsMenu.items(mode: .developer, hasSettings: true)
-    check(std == [.notifications, .limits, .help, .display], "Standard: vier Zeilen (Entwurf A)")
-    check(dev == [.notifications, .data, .dosing, .schedules, .help, .display], "Entwickler: Technik statt „Grenzen“ (Entscheidung 70)")
+    check(std == [.herbs, .notifications, .limits, .help, .display], "Standard: fünf Zeilen (Entwurf A)")
+    check(dev == [.herbs, .notifications, .data, .dosing, .schedules, .help, .display], "Entwickler: Technik statt „Grenzen“ (Entscheidung 70)")
     for mode in AppMode.allCases {
-        check(SettingsMenu.items(mode: mode, hasSettings: false) == [.help, .display], "ohne Geräteeinstellungen nur Hilfe und App (\(mode))")
+        check(SettingsMenu.items(mode: mode, hasSettings: false) == [.herbs, .help, .display], "ohne Geräteeinstellungen nur Kräuter, Hilfe und App (\(mode))")
     }
     // Jede Seite ist erreichbar: „Dein Herbs“ über die Karte, der Rest über die Liste
     check(Set(std + dev + [.device]) == Set(SettingsPage.allCases), "keine Seite ohne Weg")
@@ -345,6 +345,58 @@ func menuChecks() {
     check(SettingsMenu.limitsSummary(Threshold(min: 5.5, max: nil)).hasPrefix("ab 5"), "Kurzfassung nur Untergrenze")
     check(SettingsMenu.limitsSummary(Threshold(min: nil, max: 30)) == "bis 30", "Kurzfassung nur Obergrenze")
 }
+
+// MARK: C82 Meine Kräuter
+
+func herbChecks() {
+    func day(_ text: String) -> HerbDay { HerbDay(text)! }
+    let berlin = TimeZone(identifier: "Europe/Berlin")!
+    func at(_ text: String) -> Date { ISO8601DateFormatter().date(from: text)! }
+
+    check(HerbRules.ageText(planted: day("2026-12-29"), today: day("2026-12-29")) == "Heute eingesetzt", "Kräuter: heute")
+    check(HerbRules.ageText(planted: day("2026-12-28"), today: day("2026-12-29")) == "1 Tag im Turm", "Kräuter: Einzahl")
+    check(HerbRules.ageText(planted: day("2026-12-11"), today: day("2026-12-29")) == "18 Tage im Turm", "Kräuter: Mehrzahl")
+    check(HerbRules.ageText(planted: day("2027-01-02"), today: day("2026-12-29")) == "Heute eingesetzt", "Kräuter: Zukunft zählt nicht negativ")
+    check(day("2028-02-28").days(until: day("2028-03-01")) == 2, "Kräuter: Schaltjahr")
+    // Der 28.03.2027 hat in Berlin nur 23 Stunden, der 31.10.2027 hat 25.
+    let spring = HerbDay(at("2027-03-27T23:30:00Z"), timeZone: berlin), after = HerbDay(at("2027-03-28T22:30:00Z"), timeZone: berlin)
+    check(spring.text == "2027-03-28" && after.text == "2027-03-29" && spring.days(until: after) == 1, "Kräuter: Beginn der Sommerzeit")
+    let autumn = HerbDay(at("2027-10-30T22:30:00Z"), timeZone: berlin), late = HerbDay(at("2027-10-31T22:30:00Z"), timeZone: berlin)
+    check(autumn == late && autumn.text == "2027-10-31", "Kräuter: Ende der Sommerzeit, 24 h später noch derselbe Tag")
+    for zone in ["Europe/Berlin", "Pacific/Auckland", "America/Sao_Paulo", "Pacific/Honolulu"].compactMap({ TimeZone(identifier: $0) }) {
+        check(HerbDay(day("2027-03-28").noon(timeZone: zone), timeZone: zone) == day("2027-03-28"), "Kräuter: Tag bleibt in \(zone.identifier)")
+    }
+    check(HerbDay("2026-02-30") == nil && HerbDay("gestern") == nil && HerbDay("2026-12") == nil, "Kräuter: kein echter Tag")
+
+    let name = "herb-tests-\(UUID().uuidString)", defaults = UserDefaults(suiteName: name)!
+    defer { defaults.removePersistentDomain(forName: name) }
+    let store = HerbStore(defaults: defaults)
+    check(store.herbs.isEmpty, "Kräuter: anfangs leer")
+    store.add(.basil, planted: day("2026-12-11")); store.add(.basil, planted: day("2026-12-11")); store.add(.dill, planted: day("2026-12-29"))
+    check(store.herbs.count == 3 && Set(store.herbs.map(\.id)).count == 3, "Kräuter: dasselbe Kraut zweimal")
+    check(HerbStore(defaults: defaults).herbs == store.herbs, "Kräuter: Neustart")
+    var second = store.herbs[1]
+    second.kind = Herb.thyme.rawValue; second.planted = day("2026-12-20")
+    store.update(second)
+    check(store.herbs.map(\.name) == ["Basilikum", "Thymian", "Dill"], "Kräuter: Ändern behält die Reihenfolge")
+    store.remove(store.herbs[0].id)
+    check(HerbStore(defaults: defaults).herbs.map(\.name) == ["Thymian", "Dill"], "Kräuter: Entfernen gespeichert")
+
+    // Neuere App-Version: unbekanntes Kraut und unbekanntes Feld
+    let id = UUID().uuidString
+    defaults.set(Data(#"{"version":2,"herbs":[{"id":"\#(id)","kind":"chives","planted":"2026-12-01","note":"x"}]}"#.utf8), forKey: HerbRules.storageKey)
+    let newer = HerbStore(defaults: defaults)
+    check(newer.herbs.first?.herb == nil && newer.herbs.first?.name == "Anderes Kraut", "Kräuter: Unbekanntes bleibt sichtbar")
+    newer.add(.oregano, planted: day("2026-12-29"))
+    check(HerbStore(defaults: defaults).herbs.map(\.kind) == ["chives", "oregano"], "Kräuter: Unbekanntes übersteht das Speichern")
+    let broken = Data("kaputt".utf8)
+    defaults.set(broken, forKey: HerbRules.storageKey)
+    check(HerbStore(defaults: defaults).herbs.isEmpty && defaults.data(forKey: HerbRules.unreadableKey) == broken, "Kräuter: Unlesbares wird aufgehoben")
+
+    check(SettingsMenu.summary(.herbs, SettingsMenu.Summary()) == "" && SettingsMenu.summary(.herbs, SettingsMenu.Summary(herbs: 4)) == "4", "Kurzfassung Kräuter")
+    check(Herb.allCases.count == 6, "Kräuter: sechs aus Entscheidung 22")
+}
+herbChecks()
 
 // MARK: C07
 
@@ -444,7 +496,116 @@ func c07Checks() async {
 }
 menuChecks()
 
+// 14. C04: Kalibrierlauf mit gestörter Verbindung
+@MainActor
+func calibrationSafetyChecks() async {
+    typealias S = ScriptedDeviceClient
+    func setUp() async -> (TestClock, MockDeviceClient, S, AppState, CalibrationModel) {
+        let clock = TestClock()
+        let mock = MockDeviceClient(clock: { clock.read() }, latency: .zero, timeoutDelay: .milliseconds(10), liveInterval: .seconds(60))
+        _ = try? await mock.control(ControlRequest(command: .circulationSet(.on)))
+        let device = S(base: mock)
+        let app = AppState(client: device)
+        await app.loadInitialData()
+        return (clock, mock, device, app, CalibrationModel(app: app, maxAttempts: 2))
+    }
+    func running(_ m: CalibrationModel) -> Bool { if case .running = m.phase { true } else { false } }
+    func until(_ s: Double = 6, _ condition: () -> Bool) async { for _ in 0..<Int(s * 50) where !condition() { try? await Task.sleep(for: .milliseconds(20)) } }
+
+    // a) Abbruch gescheitert: Die Anzeige bleibt „läuft“, der zweite Abbruch wirkt.
+    do {
+        let (_, _, d, _, m) = await setUp()
+        let run = Task { await m.startRun() }
+        await until { running(m) && !m.control.isSending }
+        d.script[.control] = [.fail(.timeout), .fail(.timeout)]
+        await m.stopRun()
+        check(running(m), "Abbruch gescheitert: bleibt „läuft“ (\(m.phase))")
+        check(m.control.feedback?.kind == .failure, "und sagt es")
+        await m.stopRun()
+        check(m.phase == .ready, "zweiter Abbruch wirkt (\(m.phase))")
+        await run.value
+        check(m.phase == .ready, "Abbruch führt nie zu „Menge ablesen“")
+    }
+    // b) Lauf endet vorzeitig (Stopp von einem zweiten Gerät): keine Messung.
+    do {
+        let (clock, mock, _, _, m) = await setUp()
+        let run = Task { await m.startRun() }
+        await until { running(m) && !m.control.isSending }
+        clock.advance(12)
+        _ = try? await mock.control(ControlRequest(command: .dosingStop))
+        await run.value
+        check(m.phase == .ready, "vorzeitig beendet: keine Messung (\(m.phase))")
+    }
+    // c) Antwort auf den Start zweimal verloren: Der Lauf ist sichtbar und lässt sich abbrechen.
+    do {
+        let (_, _, d, app, m) = await setUp()
+        d.script[.control] = [.lostAnswer, .lostAnswer]
+        let run = Task { await m.startRun() }
+        await until(3) { d.count(.control) == 2 && !m.control.isSending }
+        check(running(m), "Antwort verloren: Anzeige „läuft“ (\(m.phase))")
+        await m.stopRun()
+        check(app.state?.actuators.dosing.state == .idle && m.phase == .ready, "Abbrechen hält die Pumpe an")
+        await run.value
+    }
+    // c2) Der Start kam nie an: kein Messen, keine Endlosschleife, Grund steht da.
+    do {
+        let (_, _, d, _, m) = await setUp()
+        d.script[.control] = [.fail(.timeout), .fail(.timeout)]
+        let events = d.count(.events)
+        await m.startRun()
+        check(m.phase == .ready && m.runProblem?.contains("Unklar") == true, "nie gestartet: \(m.runProblem ?? "-")")
+        check(d.count(.events) == events, "ohne Auftragsnummer keine Ereignisabfragen")
+    }
+    // d) Zustand bleibt aus: „nicht mehr läuft“ darf nicht geraten werden.
+    do {
+        let (clock, _, d, _, m) = await setUp()
+        let run = Task { await m.startRun() }
+        await until { running(m) && !m.control.isSending }
+        d.always[.state] = .fail(.timeout)
+        d.always[.events] = .fail(.timeout)
+        try? await Task.sleep(for: .seconds(2.5))
+        check(running(m), "ohne Verbindung bleibt „läuft“ (\(m.phase))")
+        d.always = [:]
+        clock.advance(60)
+        await run.value
+        check(m.phase == .measuring, "Verbindung zurück, Lauf vollständig: Messung (\(m.phase))")
+    }
+    // e) Gerätewechsel: Der Wert der alten Pumpe geht nicht an das neue Gerät.
+    do {
+        let (clock, _, _, app, m) = await setUp()
+        let run = Task { await m.startRun() }
+        await until { running(m) && !m.control.isSending }
+        clock.advance(60)
+        await run.value
+        m.measuredText = "14,3"; m.fertilizerName = "Test"
+        let other = S(base: MockDeviceClient(latency: .zero, liveInterval: .seconds(60)))
+        app.replaceClient(other, cache: nil)
+        await until { app.settings != nil }
+        await m.save()
+        check(other.count(.updateSettings) == 0, "Kalibrierwert geht nicht an ein anderes Gerät")
+        check({ if case .done = m.phase { false } else { true } }(), "und gilt nicht als gesichert (\(m.phase))")
+        app.stop()
+    }
+    // f) Wechsel während des Sicherns mit Konflikt: keine Wiederholung am neuen Gerät, alter Stand nicht übernommen.
+    do {
+        let (_, _, d, app, m) = await setUp()
+        var patch = SettingsPatch(settingsRev: app.settings!.settingsRev)
+        patch.setStepsPerMl(150)
+        app.adoptSettings(try! await d.updateSettings(patch))
+        d.script[.updateSettings] = [.hold]
+        let reset = Task { await m.resetToFactory() }
+        await until { d.isHolding(.updateSettings) }
+        let other = S(base: MockDeviceClient(latency: .zero, liveInterval: .seconds(60)))
+        app.replaceClient(other, cache: nil)
+        d.release(.updateSettings, .fail(.api(409, "rev_conflict")))
+        let result = await reset.value
+        check(other.count(.updateSettings) == 0 && result != nil, "Zurück auf Werk: nichts ans neue Gerät")
+        app.stop()
+    }
+}
+
 await run()
+await calibrationSafetyChecks()
 await c07Checks()
 print("\(checks - failures) von \(checks) Prüfungen ok")
 if failures > 0 { exit(1) }

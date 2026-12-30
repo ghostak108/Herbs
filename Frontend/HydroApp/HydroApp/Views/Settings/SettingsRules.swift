@@ -17,8 +17,7 @@ nonisolated enum SettingsChange: Sendable, Equatable {
     case dosingSchedules([DosingSchedule])
 }
 
-nonisolated struct SettingsIssue: Sendable, Equatable, Identifiable {
-    var id: String { field }
+nonisolated struct SettingsIssue: Sendable, Equatable {
     var field: String
     var text: String
 }

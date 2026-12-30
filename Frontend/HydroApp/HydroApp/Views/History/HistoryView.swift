@@ -25,11 +25,12 @@ struct HistoryView: View {
             await model.run(device: app.deviceEpoch, timeZone: app.deviceTimeZone) { app.client }
         }
         .refreshable { await model.load(client: app.client, device: app.deviceEpoch, timeZone: app.deviceTimeZone, force: true) }
+        .reloadsHistoryOnContact(model)
     }
 
     // MARK: Messgrößen-Auswahl
 
-    private var selectable: [Metric] { HistoryModel.selectable(sensors: app.state?.sensorStatus) }
+    private var selectable: [Metric] { HistoryModel.selectable(sensors: app.sensorStatus) }
     /// Ohne abgewählte und inzwischen fehlende Sensoren.
     private var shown: [Metric] { selectable.filter(model.selected.contains) }
 
@@ -63,13 +64,7 @@ struct HistoryView: View {
             ContentUnavailableView("Keine Messgröße gewählt", systemImage: "chart.xyaxis.line",
                                    description: Text("Wähle oben mindestens eine Messgröße."))
         } else if let message = model.commonFailure {
-            ContentUnavailableView {
-                Label("Verlauf nicht verfügbar", systemImage: "exclamationmark.triangle")
-            } description: {
-                Text(message)
-            } actions: {
-                Button("Erneut versuchen") { Task { await model.retry(client: app.client, device: app.deviceEpoch, timeZone: app.deviceTimeZone) } }
-            }
+            HistoryFailure(model: model, cause: message)
         } else {
             VStack(alignment: .leading, spacing: 14) {
                 HistoryStatusLine(model: model, timeZone: app.deviceTimeZone)

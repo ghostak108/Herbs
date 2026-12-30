@@ -40,7 +40,7 @@ let defaults = UserDefaults(suiteName: suite)!
 defaults.set(DeviceSource.device.rawValue, forKey: DeviceSource.storageKey)
 defaults.set(ConnectionMode.manual.rawValue, forKey: "connectionMode")
 defaults.set("\(address):\(device.port)", forKey: "manualHost")
-let tokens = TokenStore(service: suite)
+let tokens = TokenStore(service: suite, usesDataProtection: false)
 var services = ConnectionServices()
 services.cache = { _ in nil }
 services.makeClient = { endpoint, token in ESP32Client(endpoint: endpoint, tokenProvider: { token }, requestTimeout: 1) }

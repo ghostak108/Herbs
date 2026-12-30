@@ -86,13 +86,6 @@ nonisolated enum ScheduleTemplate: String, CaseIterable, Identifiable, Sendable 
     }
 }
 
-/// Zustand für die Statuskarte.
-nonisolated struct CareStatus: Sendable, Equatable {
-    var level: HomeLevel
-    var headline: String
-    var detail: String?
-}
-
 /// Was eine Pflege-Karte sagt (C60): Ampel, farbiges Wort und der Rest des Satzes („Läuft“ + „ · noch etwa 10 Minuten“).
 nonisolated struct CareLine: Sendable, Equatable {
     var level: HomeLevel
@@ -138,9 +131,6 @@ nonisolated enum CareRules {
         case .unknown: WaterActions(primary: .auto, more: [.on, .off])
         }
     }
-
-    /// Ist der Hauptknopf „Pause“ (Pumpe läuft nach Zeitplan oder von Hand)? Sonst „Weiter“.
-    static func primaryIsPause(_ mode: CirculationMode) -> Bool { mode == .auto || mode == .on }
 
     // MARK: Pause (API v1.5: endet im Gerät von selbst)
 
@@ -240,8 +230,8 @@ nonisolated enum CareRules {
     private static func currentWaterLine(circulation: Circulation, schedules: [CirculationSchedule], levelUnclear: Bool, calm: Bool,
                                          receivedAt: Date?, now: Date, timeZone: TimeZone) -> CareLine {
         if circulation.reason == .dryRunProtection {
-            let detail = circulationStatus(circulation, levelUnclear: levelUnclear).detail
-            return levelUnclear ? CareLine(.action, "Wasserstand unklar", "Die Pumpe ist aus. " + (detail ?? "")) : CareLine(.action, "Wasser nachfüllen", detail)
+            let detail = dryRunDetail(circulation, levelUnclear: levelUnclear)
+            return levelUnclear ? CareLine(.action, "Wasserstand unklar", "Die Pumpe ist aus. " + detail) : CareLine(.action, "Wasser nachfüllen", detail)
         }
         if circulation.mode == .failsafe || circulation.reason == .failsafe {
             return CareLine(.action, "Notprogramm", (circulation.on ? "Das Wasser läuft gerade. " : "Das Wasser macht gerade Pause. ") + failsafeDetail)
@@ -334,38 +324,12 @@ nonisolated enum CareRules {
     /// Der Trockenlaufschutz lehnt „Einschalten“ ab (`409 dry_run_protection`), also sperrt die App den Knopf vorher.
     static func switchOnBlocked(_ circulation: Circulation) -> Bool { circulation.reason == .dryRunProtection }
 
-    /// Wasserkreislauf in Alltagssprache. Der Grund geht vor dem Modus: Er nennt die Regel, die gerade entscheidet.
-    static func circulationStatus(_ circulation: Circulation, levelUnclear: Bool = false) -> CareStatus {
-        if circulation.reason == .dryRunProtection {
-            return levelUnclear
-                ? CareStatus(level: .action, headline: "Wasserstand unklar: Die Pumpe ist aus",
-                             detail: "Prüfe den Schwimmer im Tank und schau nach, ob genug Wasser drin ist.")
-                : CareStatus(level: .action, headline: "Wasser nachfüllen",
-                             detail: circulation.mode == .off
-                                 ? "Die Pumpe ist aus, damit sie nicht trocken läuft. Außerdem ist eine Pause eingestellt."
-                                 : "Die Pumpe ist aus, damit sie nicht trocken läuft. Mit genug Wasser startet sie wieder.")
-        }
-        if circulation.mode == .failsafe || circulation.reason == .failsafe {
-            // Notrhythmus (Entscheidung 34): Die Pumpe läuft weiter, nur ohne Uhrzeit.
-            return CareStatus(level: .action,
-                              headline: circulation.on ? "Notprogramm: Das Wasser läuft" : "Notprogramm: Die Pumpe macht Pause",
-                              detail: failsafeDetail)
-        }
-        switch (circulation.on, circulation.mode) {
-        case (true, .on):
-            return CareStatus(level: .good, headline: "Das Wasser läuft",
-                              detail: "Dauerhaft an, bis du „Zurück zum Zeitplan“ wählst.")
-        case (true, _):
-            return CareStatus(level: .good, headline: "Das Wasser läuft", detail: "Die Pumpe folgt dem Zeitplan.")
-        case (false, .off):
-            return CareStatus(level: .notice, headline: "Das Wasser ist pausiert",
-                              detail: "Die Pflanzen bekommen kein Wasser. Die Pause endet von selbst.")
-        case (false, .auto):
-            return CareStatus(level: .good, headline: "Das Wasser macht gerade Pause",
-                              detail: "Nach dem Zeitplan startet die Pumpe von selbst wieder.")
-        default:
-            return CareStatus(level: .unknown, headline: "Zustand unbekannt", detail: nil)
-        }
+    /// Warum der Trockenlaufschutz die Pumpe anhält und was zu tun ist (Karte „Wasser“ und Start).
+    static func dryRunDetail(_ circulation: Circulation, levelUnclear: Bool) -> String {
+        if levelUnclear { return "Prüfe den Schwimmer im Tank und schau nach, ob genug Wasser drin ist." }
+        return circulation.mode == .off
+            ? "Die Pumpe ist aus, damit sie nicht trocken läuft. Außerdem ist eine Pause eingestellt."
+            : "Die Pumpe ist aus, damit sie nicht trocken läuft. Mit genug Wasser startet sie wieder."
     }
 
     static let failsafeDetail = "Die Uhrzeit fehlt. Die Pumpe läuft 15 Minuten, dann 75 Minuten Pause."

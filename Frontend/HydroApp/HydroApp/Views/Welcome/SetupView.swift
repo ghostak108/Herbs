@@ -14,8 +14,8 @@ enum SetupSearchPhase: Equatable {
 /// mit Suchwellen, beim Fund richtet sie sich auf und wird grün. Schritte: Gerät finden, PIN (nur wenn nötig), Name, Kräuter, Fertig.
 /// Echtes Gerät: nutzt den `ConnectionManager`. Simuliertes Gerät (Mock): simulierter Fund mit Debug-Schaltern.
 struct SetupView: View {
-    /// `true`, wenn die Einrichtung bis zum Ende durchlief; `false` bei „Später“.
-    let onFinish: (_ completed: Bool) -> Void
+    /// Mit dem Ort des Fingers auf „Los geht’s“, wenn die Einrichtung bis zum Ende durchlief; `nil` bei „Später“.
+    let onFinish: (_ touch: CGPoint?) -> Void
 
     @Environment(AppState.self) private var app
     @Environment(ConnectionManager.self) private var link: ConnectionManager?
@@ -45,6 +45,7 @@ struct SetupView: View {
     @State private var simPairError: String?
     @State private var nameModel: SettingsModel?
     @State private var nameFailed = false
+    @State private var touch = CGPoint.zero
 
     // MARK: Zustand
 
@@ -93,9 +94,9 @@ struct SetupView: View {
     // MARK: Aufbau
 
     var body: some View {
-        NavigationStack {
+        WizardShell(title: "Einrichtung", closeTitle: "Später", close: { searchTask?.cancel(); onFinish(nil) }) {
             WizardPage(title: "Einrichtung", step: stepNumber, count: stepCount, page: cardKey, problem: pairProblem, compactStage: needsRoom,
-                       primary: primary, secondary: secondary) { top in
+                       primary: primary, secondary: secondary, touch: $touch) { top in
                 SetupStage(mood: mood, searching: step == .device && phase == .searching, topInset: top)
             } content: {
                 // Übereinander statt untereinander: Beim Wechsel schiebt der gehende Text den kommenden nicht nach unten.
@@ -108,15 +109,12 @@ struct SetupView: View {
             .feedbackOverlay(nameModel?.feedback.flatMap { $0.kind == .failure ? $0 : nil }, dismiss: { nameModel?.dismissFeedback() }) {
                 FeedbackBanner(feedback: $0) { nameModel?.dismissFeedback() }
             }
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Später") { searchTask?.cancel(); onFinish(false) } }
-                #if DEBUG
-                ToolbarItem(placement: .primaryAction) { debugMenu }
-                #endif
-            }
+            #if DEBUG && os(iOS)
+            .toolbar { ToolbarItem(placement: .primaryAction) { debugMenu } }
+            #endif
         }
-        #if os(macOS)
-        .frame(minWidth: 420, minHeight: 640)
+        #if DEBUG && os(macOS)
+        .overlay(alignment: .topTrailing) { debugMenu.menuStyle(.borderlessButton).fixedSize().padding(16) }
         #endif
         .tint(HydroColors.brand)
         .onAppear(perform: restart)
@@ -238,7 +236,7 @@ struct SetupView: View {
                 #endif
             Button("Mit dieser Adresse suchen", action: connectManually)
                 .buttonStyle(PillButtonStyle(kind: .secondary, compact: true)).disabled(DeviceEndpoint.parse(manualHost) == nil)
-                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)     // wie die festen Knöpfe unten, sonst abgeschnitten
+                .dynamicTypeSize(...DynamicTypeSize.accessibility2)     // wie die festen Knöpfe unten, sonst abgeschnitten
         }
     }
 
@@ -313,7 +311,7 @@ struct SetupView: View {
             if nameFailed { WizardButton(title: "Ohne Speichern weiter") { nameModel?.discard(); nameFailed = false; go(.next) } }
             else { WizardButton(title: "Weiter", enabled: !nameInvalid && nameModel?.isSaving != true, action: saveName) }
         case .herbs: WizardButton(title: "Weiter") { go(.next) }
-        case .summary: WizardButton(title: "Los geht’s", symbol: "checkmark") { setupDone = true; onFinish(true) }
+        case .summary: WizardButton(title: "Los geht’s", symbol: "checkmark") { setupDone = true; Task { onFinish(touch) } }
         }
     }
 

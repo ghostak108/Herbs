@@ -12,6 +12,14 @@ nonisolated enum ControlCommand: Sendable, Equatable {
     case dosingStop
     case dosingCalibrate(steps: Int)
 
+    /// Setzt die Düngerpumpe in Gang; ein Stopp macht den Befehl gegenstandslos.
+    var startsDosingPump: Bool {
+        switch self {
+        case .dosingStart, .dosingCalibrate: true
+        case .circulationSet, .dosingStop: false
+        }
+    }
+
     /// Für das Protokoll.
     var logWord: StaticString {
         switch self {

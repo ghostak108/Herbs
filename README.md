@@ -1,180 +1,128 @@
-<div align="center">
-
 # 🌿 Herbs
 
-**Eine vollautomatische Hydroponik-Anlage für Küchenkräuter – mit ESP32-Steuerung und nativer App für iPhone und Mac.**
+Ich baue eine kleine Hydroponik-Anlage für Küchenkräuter. Ein Turm auf einem Wassertank, die Kräuter wachsen ohne Erde, ein ESP32 kümmert sich um Pumpe und Dünger und auf dem iPhone sehe ich, wie es den Pflanzen geht.
 
-*A fully automatic hydroponic herb garden with ESP32 control and a native SwiftUI app for iPhone and Mac.*
+Das Projekt läuft noch. Die App ist schon weit, die Elektronik ist geplant, aber noch nicht aufgebaut. Was genau fertig ist und was nicht, steht weiter unten.
 
-![Status](https://img.shields.io/badge/Status-in%20Entwicklung-2ea44f?style=for-the-badge)
-![Plattform](https://img.shields.io/badge/iOS%2026%2B%20%C2%B7%20macOS%2026%2B-000000?style=for-the-badge&logo=apple&logoColor=white)
-![Swift](https://img.shields.io/badge/SwiftUI-F05138?style=for-the-badge&logo=swift&logoColor=white)
-![ESP32](https://img.shields.io/badge/ESP32-E7352C?style=for-the-badge&logo=espressif&logoColor=white)
+*Short version: a small hydroponic herb tower with an ESP32 and a native SwiftUI app for iPhone and Mac. Work in progress, docs are in German.*
 
-**🌱 Laufendes Projekt – ich arbeite aktiv daran. Dieses Repo wird regelmäßig mit dem neuesten Stand aktualisiert.**
+Letztes Update: 30. Dezember 2026
 
-*Letztes Update: 25. Dezember 2026*
-
+<div align="center">
+<img src="assets/01-start.png" width="230" alt="Startseite der App: Pflanze und der Satz „Deinen Kräutern geht es gut“">
+<img src="assets/02-werte.png" width="230" alt="Alle Werte: Wasser, Nährstoffe, Wassertemperatur, Luft">
+<img src="assets/03-pflege.png" width="230" alt="Pflege: Wasser, Düngen, Zeitplan">
 </div>
 
----
+## Worum es geht
 
-## Die Idee
+Die Anlage soll von selbst laufen. Eine Pumpe wälzt das Wasser um, eine zweite gibt Dünger dazu und Sensoren messen Nährstoffe, Temperatur, Licht und wie voll der Tank ist.
 
-Herbs ist ein kleiner Turm auf einem Wassertank, in dem Küchenkräuter ohne Erde wachsen. Eine **Pumpe** wälzt das Nährwasser um, eine **Dosierpumpe** gibt Dünger nach, und **Sensoren** messen Nährstoffgehalt, pH-Wert, Temperatur und Licht.
+Ein paar Sachen waren mir von Anfang an wichtig:
 
-Der Anspruch dahinter: Die Anlage soll so einfach sein, dass man sie **ohne Vorwissen** bedienen kann, und gleichzeitig offen genug, dass Tüftler im **Entwicklermodus** alle Rohwerte sehen und eigenen Dünger fahren können.
+- **Man braucht kein Vorwissen.** Die App sagt „Wasser nachfüllen“ und nicht „EC 1,4 mS/cm“. Wer die Zahlen trotzdem will, schaltet den Entwicklermodus an.
+- **Es läuft auch ohne App.** Zeitpläne und Düngung sollen auf dem ESP32 laufen. Ob mein Handy an ist, darf den Kräutern egal sein.
+- **Keine Cloud, kein Konto.** Die App redet im WLAN direkt mit dem Gerät.
+- **Die Sicherheit sitzt im Gerät.** Eine Pumpe, die nicht mehr ausgeht, ist blöd. Deshalb setzt die Firmware die Grenzen und nicht nur die App.
+- **Es soll bezahlbar bleiben.** Normale Einzelteile, 5 V, der Rest kommt aus dem 3D-Drucker. Was die Teile kosten, steht in der [Stückliste](hardware/Stueckliste.csv).
 
-Entscheidungen, die das Projekt prägen:
+## Was schon geht und was nicht
 
-- **Vollautomatisch:** Zeitpläne und Düngeregelung laufen **auf dem ESP32**, also auch dann, wenn die App aus ist.
-- **Lokal statt Cloud:** Die App spricht direkt mit dem Gerät im Heimnetz (`hydro.local`). Kein Konto, kein Cloud-Zwang.
-- **Sicherheit in der Firmware:** Dosiergrenzen werden auf dem Gerät erzwungen, nicht nur in der App.
-- **Günstige Hardware:** 5 V aus einem fertigen Netzteil und gängige Einzelteile, Preise in der [Stückliste](hardware/Stueckliste.csv). Die Mechanik wird selbst 3D-gedruckt, nur Schläuche und Elektronik werden gekauft.
+| | Stand |
+|---|---|
+| **App** | Alle Bildschirme stehen und sie läuft auf meinem iPhone. Bisher aber nur mit einem simulierten Gerät, mit der echten Anlage war sie noch nie verbunden. |
+| **Schnittstelle** | Version 1.5 steht, auch was bei Ausfällen passieren soll: [docs/API.md](docs/API.md) |
+| **Elektronik** | Schaltplan, Lochraster-Plan und Teileliste sind fertig. Gelötet und gemessen ist noch nichts: [docs/HARDWARE.md](docs/HARDWARE.md) |
+| **3D-Druck** | Der erste Turm ist gedruckt. Passringe und Dichtprobe sind konstruiert, Tank und Elektronikbox kommen noch. |
+| **Firmware** | Zeitpläne, Alarme und die Dosierlogik sind geschrieben und am Mac getestet. Auf dem Board lief davon noch nichts: [docs/FIRMWARE-WORKFLOW.md](docs/FIRMWARE-WORKFLOW.md) |
+| **Mit Wasser** | Kommt, sobald die Hardware da ist. |
 
-## Wo steht das Projekt?
-
-| Bereich | Stand | Details |
-|---|---|---|
-| 📱 **iOS-/macOS-App** | 🟢 weit fortgeschritten | alle Bildschirme stehen, neues Design fast fertig, auf dem iPhone gegen ein Fake-Gerät im WLAN getestet, noch nie mit der echten Anlage verbunden |
-| 🔌 **API-Vertrag App ↔ ESP32** | 🟢 v1.5 steht, Verhalten in Störfällen festgelegt | [docs/API.md](docs/API.md) |
-| ⚡ **Elektronik-Entwurf** | 🟡 Pins und Teile gegen Datenblätter geprüft, noch nichts aufgebaut | [Schaltbild](hardware/Elektrik-Architektur.drawio) · [Stückliste](hardware/Stueckliste.csv) · [docs/HARDWARE.md](docs/HARDWARE.md) |
-| 🧩 **CAD und 3D-Druck** | 🟡 erster Turm gedruckt, neuer Tank und Elektronikbox in Planung | [FeatureScript/](FeatureScript/) (ältere Entwürfe) |
-| 🧠 **ESP32-Firmware** | 🟡 begonnen: Zeitpläne, Einstellungen, Alarme und Dosierlogik, 137 Tests am Mac, noch nicht auf dem Board | [docs/FIRMWARE-WORKFLOW.md](docs/FIRMWARE-WORKFLOW.md) |
-| 💧 **Aufbau und Test mit Wasser** | ⚪ wartet auf die Hardware | [ROADMAP.md](ROADMAP.md) |
-
-> **Ehrlich gesagt:** Die App wurde bewusst *vor* der Hardware gebaut und läuft aktuell gegen ein simuliertes Gerät. Hardwarewerte stammen aus Datenblättern, Rechnungen oder sind **Annahmen**. Gemessen ist noch nichts. Das steht auch so in der Doku.
+Ich habe die App absichtlich vor der Hardware gebaut. Der Nachteil: Viele Zahlen kommen noch aus Datenblättern oder sind gerechnet. In der Doku steht deshalb immer dabei, woher ein Wert kommt.
 
 ## Die App
 
-<div align="center">
-<img src="assets/01-start.png" width="230" alt="Start-Bühne der Herbs-App">
-<img src="assets/02-pflege.png" width="230" alt="Pflege: Wasser, automatische Düngung, Zeitplan">
-<img src="assets/03-verlauf.png" width="230" alt="Verlauf der Nährstoffe und Wassertemperatur">
-<br><br>
-<img src="assets/04-meldungen.png" width="230" alt="Meldungen in einfacher Sprache">
-<img src="assets/05-start-dunkel.png" width="230" alt="Start-Bühne im Dunkelmodus">
-<img src="assets/06-pflege-dunkel.png" width="230" alt="Pflege im Dunkelmodus">
+Geschrieben in SwiftUI für iPhone und Mac, ohne fremde Pakete. Auf dem iPad läuft sie auch.
 
-*Start · Pflege · Verlauf · Meldungen · Dunkelmodus. Screenshots vom iPhone-18-Pro-Simulator, aktuell mit simulierten Daten (Mock-Gerät).*
+<div align="center">
+<img src="assets/04-verlauf.png" width="230" alt="Verlauf von Nährstoffen und Wassertemperatur">
+<img src="assets/05-meldungen.png" width="230" alt="Meldungen: Alles ruhig">
+<img src="assets/06-kraeuter.png" width="230" alt="Meine Kräuter: Basilikum, Pfefferminze, Thymian">
+<br><br>
+<img src="assets/07-start-dunkel.png" width="230" alt="Startseite im Dunkelmodus">
+<img src="assets/08-pflege-dunkel.png" width="230" alt="Pflege im Dunkelmodus">
 </div>
 
-Native **SwiftUI**-App für iPhone und Mac, ohne Fremdpakete.
+- **Start:** Die Pflanze zeigt, wie es den Kräutern geht. Fehlt Wasser, lässt sie die Blätter hängen. Wischt man hoch, kommen alle Werte.
+- **Pflege:** Pumpe an und aus, Düngen und der Zeitplan. Pro Karte ein Zeichen und ein Satz.
+- **Verlauf:** Kurven über 1, 7 oder 30 Tage.
+- **Meldungen:** Was los war und was man tun kann. Dazu gibt es eine Hilfe mit Suche.
+- **Meine Kräuter:** Was gerade im Turm wächst und seit wann.
+- **Entwicklermodus:** Rohwerte, Diagramme und Steuerung für alle, die es genau wissen wollen.
 
-- **Zwei Modi:** Standardansicht für jedermann, freundlich und ohne Fachbegriffe. Der **Entwicklermodus** zeigt Rohwerte, Diagnose und Zusatzfunktionen.
-- **Start-Bühne** mit Zustandsverlauf, die auf einen Blick zeigt, ob es der Pflanze gut geht.
-- **Pflege:** drei Karten mit Ampel und einem Satz, Umwälz-Zyklen, automatische Düngung mit pH-Schutz, Kalibrierung.
-- **Klima und Licht:** Karten „Luft“ (Temperatur, Feuchte) und „Licht“ mit Verlaufskurven, sichtbar nur, wenn das Gerät den Sensor meldet.
-- **Verläufe** mit Swift Charts über 1, 7 oder 30 Tage und Downsampling (LTTB) für flüssige Diagramme auch bei langen Zeiträumen.
-- **Meldungen und Hilfe** in einfacher Sprache, die Hilfe mit Suche und erklärten Begriffen.
-- **Ehrliche Anzeige:** Veraltete oder unlesbare Messwerte erscheinen nie als „live“. Auf dem Startbildschirm steht dann „zuletzt genug“ statt eines grünen Hakens.
-- **Verbindung:** Bonjour-Suche, REST und WebSocket, Kopplung per PIN mit Bearer-Token im Schlüsselbund.
-- **Barrierefreiheit:** Dunkelmodus, größte Dynamic-Type-Stufe, geprüfte Kontraste.
+Eine Regel zieht sich durch die ganze App: **Ein alter Wert darf nie so aussehen, als wäre er gerade gemessen.** Ist die Verbindung weg, steht da „zuletzt genug“ und kein grüner Haken.
 
-## Architektur
+### Neu: das Widget
+
+<div align="center">
+<img src="assets/09-widget.png" width="380" alt="Widgets auf dem Home-Bildschirm, klein und mittel">
+<img src="assets/10-sperrbildschirm.png" width="190" alt="Widgets auf dem Sperrbildschirm">
+</div>
+
+Gibt es für den Home- und den Sperrbildschirm. Auch hier gilt die Regel von oben: Ist der Stand älter als eine Stunde, wird das Widget von selbst grau, auch wenn die App zu ist.
+
+*Alle Bilder sind aus dem Simulator und zeigen simulierte Werte.*
+
+## Wie alles zusammenhängt
 
 ```mermaid
 flowchart LR
-    subgraph Phone["iPhone / Mac"]
-        App["SwiftUI-App<br/>Views · Models · Client"]
-    end
-    subgraph Device["Herbs-Gerät"]
-        ESP["ESP32<br/>Zeitpläne · Regelung · Sicherheit"]
-        Sens["Sensoren<br/>EC · pH · Temperatur · Licht"]
-        Pumps["Pumpen<br/>Umwälzung · Dosierung"]
-    end
-    App <-->|"REST + WebSocket (JSON)<br/>hydro.local · PIN → Token"| ESP
-    Sens --> ESP
-    ESP --> Pumps
+    App["App<br/>iPhone / Mac"] <-->|"WLAN<br/>REST + WebSocket"| ESP["ESP32<br/>Zeitpläne, Regelung, Grenzen"]
+    Sens["Sensoren<br/>Nährstoffe, Temperatur,<br/>Licht, Füllstand"] --> ESP
+    ESP --> P1["Tauchpumpe<br/>Umwälzung"]
+    ESP --> P2["Dosierpumpe<br/>Dünger"]
 ```
 
-Die App greift ausschließlich über das Protokoll `DeviceClient` auf das Gerät zu. Dadurch lassen sich Mock und echter `ESP32Client` austauschen. Das Datenformat ist in [docs/API.md](docs/API.md) festgelegt, und die Beispiele unter [Frontend/Fixtures/](Frontend/Fixtures/) dienen später auch der Firmware als Referenz.
+Die App findet das Gerät per Bonjour, gekoppelt wird mit einer PIN. Danach liegt der Zugang im Schlüsselbund. Was App und ESP32 miteinander reden, steht komplett in [docs/API.md](docs/API.md). So konnte ich die App bauen, ohne dass es das Gerät schon gibt.
 
-### Hardware-Entwurf (5 V)
-
-```mermaid
-flowchart TB
-    PSU["Netzteil mit Hohlstecker<br/>5 V · mind. 3 A"] --> FUSE["Sicherung"] --> RAIL["5-V-Schiene<br/>Elko 470 µF · gemeinsame Masse"]
-    RAIL --> ESP["ESP32 DevKit"]
-    RAIL --> M1["MOSFET 1<br/>+ Freilaufdiode"]
-    RAIL --> M2["MOSFET 2<br/>+ Freilaufdiode"]
-    ESP -->|GPIO25| M1 --> P1["Tauchpumpe<br/>Umwälzung"]
-    ESP -->|GPIO26| M2 --> P2["Peristaltikpumpe<br/>Dünger"]
-    ESP <-->|"I²C · GPIO21/22"| AIR["Luft: BME280<br/>Licht: BH1750 (optional)"]
-    ESP <-->|"1-Wire · GPIO4"| WT["Wassertemperatur<br/>DS18B20"]
-    ESP <-->|"ADC · GPIO35"| EC["EC/TDS-Sensor"]
-    ESP <-->|"GPIO34"| FL["Füllstand<br/>Schwimmerschalter"]
-```
-
-> Pinbelegung und Bauteile sind gegen Datenblätter geprüft, aber noch **nicht aufgebaut und nicht gemessen**. Das Schaltbild (V5) ist teilweise überholt, es gilt der Text. Details und Sicherheits-Checkliste: [docs/HARDWARE.md](docs/HARDWARE.md).
-
-### Sicherheitskonzept
-
-Festgelegt im Datenvertrag, die Umsetzung in der Firmware folgt:
-
-- **Ausfälle:** Ohne WLAN läuft der Pumpen-Zeitplan im Gerät weiter. Fehlt die Uhrzeit, gilt ein Notrhythmus (15 min an, 75 min aus). Dauert der WLAN-Ausfall länger als 10 min oder fehlt die Uhrzeit, wird nicht automatisch gedüngt.
-- **Harte Dosiergrenzen in der Firmware**, nicht nur in der App. Dazu Grenzen je Stunde und Tag und ein pH-Schutz für die automatische Düngung.
-- **Trockenlaufschutz** über den Schwimmerschalter hat Vorrang vor „Pumpe an“.
-- **Kopplung per PIN**, danach Bearer-Token. Keine Standardpasswörter.
-
-### Datenvertrag (Auszug)
-
-Alles läuft über einen versionierten JSON-Vertrag ([docs/API.md](docs/API.md)). Beispiel `GET /api/v1/state`, hier gekürzt:
+So sieht ein Stück einer Antwort aus (gekürzt):
 
 ```json
 {
   "measurements": { "water_temp_C": 21.0, "ec_mS_cm": 1.62, "ph": null, "level_pct": 78 },
-  "sensor_status": { "ec_mS_cm": "ok", "ph": "not_installed" },
-  "actuators": {
-    "circulation": { "on": true, "mode": "auto", "reason": "schedule" },
-    "dosing": { "state": "idle", "dosed_today_ml": 6.0, "calibrated": true }
-  }
+  "sensor_status": { "ec_mS_cm": "ok", "ph": "not_installed" }
 }
 ```
 
-Fehlende Sensoren stehen als `null` mit Status `not_installed`, die App kommt damit zurecht. Unbekannte Felder und Codes dürfen sie nicht abstürzen lassen.
+Fehlt ein Sensor, steht da `null` und `not_installed`. Die App blendet ihn dann aus und denkt sich nichts aus.
 
-### Tech-Stack
+### Elektronik
 
-| Ebene | Technik |
+| Teil | Anschluss am ESP32 |
 |---|---|
-| App | Swift, SwiftUI, Swift Charts, Bonjour (`NWBrowser`), `URLSession` (REST und WebSocket), Schlüsselbund |
-| Gerät | ESP32 (WLAN), Firmware mit Arduino und PlatformIO in Arbeit |
-| CAD | 3D-Druck in PETG, ältere Entwürfe in Onshape (FeatureScript) |
-| Elektronik | draw.io (Blockschaltbild), Lochraster-Aufbau |
-| Qualität | 20 Testskripte (`swiftc`) inklusive Layout-Regeln und Kontrastprüfung |
+| Tauchpumpe über MOSFET | GPIO25 |
+| Dosierpumpe über MOSFET | GPIO26 |
+| Luft (BME280) und Licht (BH1750) | I²C, GPIO21 und GPIO22 |
+| Wassertemperatur (DS18B20) | GPIO4 |
+| Nährstoffe (TDS-Sensor) | Signal GPIO35, Versorgung GPIO27 |
+| Schwimmerschalter im Tank | GPIO34 |
 
-### App-Aufbau
+Versorgt wird alles von einem 5-V-Netzteil mit Sicherungen. Den Schaltplan kann man mit [draw.io](https://app.diagrams.net) öffnen: [Elektrik-Architektur.drawio](hardware/Elektrik-Architektur.drawio).
 
-Rund 130 Swift-Dateien und etwa 18.000 Zeilen, nach Funktion sortiert:
+### Wenn etwas schiefgeht
 
-```text
-HydroApp/
-├── App/          Verbindung, Modus, Navigation
-├── Client/       DeviceClient, Mock- und ESP32-Client, Bonjour, Token-Speicher
-├── Models/       Codable-Modelle des Datenvertrags
-└── Views/        Home · Care · History · Messages · Settings · Welcome · Shared (Designsystem)
-```
+So ist es festgelegt, in der Firmware muss ich es noch fertig bauen:
 
-## Repository-Struktur
+- Ist der Tank leer, bleibt die Pumpe aus, egal was die App sagt.
+- Fällt das WLAN aus, läuft der Zeitplan weiter.
+- Kennt das Gerät die Uhrzeit nicht, läuft ein Notprogramm: 15 Minuten an, 75 Minuten aus.
+- Ohne Uhrzeit oder nach 10 Minuten ohne WLAN wird nicht automatisch gedüngt.
+- Pro Dosis, Stunde und Tag gibt es feste Obergrenzen.
 
-```text
-Herbs/
-├── Frontend/
-│   ├── HydroApp/      Xcode-Projekt (SwiftUI, iOS 26+ / macOS 26+)
-│   ├── Fixtures/      JSON-Beispiele für den Datenvertrag
-│   ├── Tests/         Testskripte (swiftc, ohne Test-Target)
-│   ├── Design/        Entwürfe und Referenzbilder
-│   └── Tools/         Generator für das App-Icon
-├── FeatureScript/     Onshape-Bauteile (Pumpenhalterung, Gehäuse)
-├── hardware/          Schaltbild (draw.io) und Stückliste
-├── docs/              API-Vertrag, Hardware, Firmware-Plan
-└── ROADMAP.md         Was fertig ist und was als Nächstes kommt
-```
+Getestet wird erst ohne Wasser, dann mit Wasser und ganz am Ende mit Dünger.
 
-## Ausprobieren
+## Selbst ausprobieren
 
-Voraussetzung: Mac mit aktuellem Xcode.
+Du brauchst nur einen Mac mit aktuellem Xcode, keine Hardware. Die App startet mit einem simulierten Gerät.
 
 ```bash
 git clone https://github.com/ghostak108/Herbs.git
@@ -182,37 +130,46 @@ cd Herbs/Frontend/HydroApp
 open HydroApp.xcodeproj
 ```
 
-Die App startet standardmäßig mit dem **Mock-Gerät**, es ist also keine Hardware nötig.
+Dann im Simulator starten, ab iOS 26 oder macOS 26. Für ein echtes iPhone musst du in Xcode dein eigenes Team und eigene Bundle-IDs eintragen, auch für die App Group vom Widget.
 
-Tests ausführen (reine Logik, ohne Simulator):
+Die Tests laufen ohne Simulator:
 
 ```bash
-cd Frontend/Tests
-./run-decode-tests.sh
+cd Herbs/Frontend/Tests
+./run-widget-tests.sh
 ./run-autodosing-tests.sh
 ```
 
-Es gibt 20 Testskripte mit insgesamt über 4.800 Prüfungen, dazu gut 18.000 Kontrastprüfungen und gut 4.000 durchgerechnete Fälle für das Einrasten der Startseite. Sie decken Decodierung der API, Regelkreis der Düngung, Kontraste, Verläufe, Verbindung und Netzwerkschicht ab.
+Davon gibt es 21 Skripte, dazu 10 Oberflächentests in Xcode. Mit `./run-fake-device.sh` startet ein Fake-Gerät im WLAN. Damit teste ich die App auf dem iPhone, auch mit gestörter Verbindung.
 
-Mit `./run-fake-device.sh` startet ein Fake-Gerät im WLAN, mit dem sich die App auf einem echten iPhone testen lässt, auch bei gestörter Verbindung.
+## Was wo liegt
 
-## Roadmap
+```text
+Frontend/HydroApp/   die App mit Widget (Xcode-Projekt)
+Frontend/Tests/      Testskripte und Fake-Gerät
+Frontend/Fixtures/   Beispielantworten vom Gerät
+hardware/            Schaltplan und Stückliste
+docs/                Schnittstelle, Hardware, Firmware
+FeatureScript/       alte CAD-Entwürfe aus Onshape
+```
 
-Kurzfassung, Details in [ROADMAP.md](ROADMAP.md):
+Der Firmware-Code ist noch nicht hier drin.
 
-- [x] API-Vertrag v1 bis v1.5
-- [x] App-Grundgerüst mit Mock, Dashboard, Verlauf, Steuerung, Einstellungen
-- [x] Neues Design „Herbs“ mit Willkommensseiten und Start-Bühne
-- [ ] Qualitätsrunde der App (läuft)
-- [ ] Hardware vervollständigen und vermessen
-- [ ] ESP32-Firmware (begonnen)
-- [ ] Erster Aufbau und Test mit Wasser
-- [ ] Test mit Dünger und Dauerbetrieb
+## Wie es weitergeht
 
-## Über das Projekt
+1. App auf dem iPhone durchtesten
+2. Fehlende Teile bestellen, löten und messen
+3. Sensoren und WLAN auf dem ESP32 zum Laufen bringen
+4. App und Gerät das erste Mal verbinden
+5. Eine Woche nur mit Wasser laufen lassen
+6. Kräuter rein
 
-Ich studiere Mikrosystemtechnik und baue Herbs als Projekt, in dem Elektronik, Mechanik und Software zusammenkommen. Das Repo zeigt den laufenden Stand, auch die offenen Stellen.
+Genauer steht es in der [ROADMAP.md](ROADMAP.md).
+
+## Über mich
+
+Ich bin Noah und studiere Mikrosystemtechnik. Bei Herbs kommt vieles davon zusammen: Elektronik, Mechanik und Software. Hier sieht man den echten Stand, auch das, was noch nicht klappt.
 
 ## Lizenz
 
-Der Quelltext ist zur Ansicht veröffentlicht. **Alle Rechte vorbehalten**, siehe [LICENSE](LICENSE). Wenn du etwas davon verwenden möchtest, frag mich gern vorher.
+Du kannst dir alles anschauen, die Rechte bleiben aber bei mir, siehe [LICENSE](LICENSE). Wenn du etwas davon verwenden willst, frag mich einfach vorher.

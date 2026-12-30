@@ -30,6 +30,13 @@ enum ConnectionStatus: Sendable {
     }
 }
 
+/// Sprung auf der Startseite. `at` macht jeden Tipp eindeutig und lässt ihn verfallen, wenn lange keine Werte kommen.
+nonisolated struct HomeJump: Equatable, Sendable {
+    let toValues: Bool
+    let at: Date
+    static let lifetime: TimeInterval = 20
+}
+
 /// Zentraler Zustand der App. Spricht das Gerät ausschließlich über `DeviceClient` an.
 @MainActor
 @Observable
@@ -39,13 +46,20 @@ final class AppState {
     var selection: AppSection = .dashboard
     /// Karte, zu der der einfache Verlauf beim nächsten Öffnen springt (Tipp auf einen Wert in Start). Er setzt es danach zurück.
     var historyTarget: Metric?
+    /// Startseite: zu welcher der beiden Seiten sie gleich springt (Tipp aufs Widget, C83). `HomeView` setzt es danach zurück.
+    var homeJump: HomeJump?
     /// Einrichtung (N3) erneut öffnen, z. B. aus den Einstellungen. `ContentView` zeigt sie und setzt es zurück.
     var showSetup = false
     private(set) var connection: ConnectionStatus = .disconnected {
         didSet { if connection != oldValue { AppLog.note(.connection, connection.logWord) } }
     }
     private(set) var deviceInfo: DeviceInfo?
-    private(set) var state: DeviceState?
+    private(set) var state: DeviceState? {
+        didSet { if state?.sensorStatus != sensorStatus { sensorStatus = state?.sensorStatus } }
+    }
+    /// Kopie aus `state`, die sich nur bei echter Änderung meldet. Ansichten, die nur wissen müssen, welche Sensoren es gibt,
+    /// lesen sie statt `state`: Der kommt alle 2 s neu und würde sie jedes Mal neu berechnen.
+    private(set) var sensorStatus: MetricMap<SensorStatus>?
     private(set) var settings: DeviceSettings?
     /// `true`, solange `settings` nur aus dem lokalen Zwischenspeicher stammt (noch nicht vom Gerät bestätigt).
     private(set) var settingsFromCache = false
@@ -291,6 +305,12 @@ final class AppState {
     func reloadEvents() async {
         if connection == .disconnected { await refreshState() }
         guard connection != .disconnected else { return }
+        await catchUp()
+    }
+
+    /// Neueste Ereignisse jetzt holen, z. B. ob ein Kalibrierlauf ganz durchlief. Ein Fehler wird wie sonst später nachgeholt.
+    func refreshEvents() async {
+        missing.insert(.events)
         await catchUp()
     }
 

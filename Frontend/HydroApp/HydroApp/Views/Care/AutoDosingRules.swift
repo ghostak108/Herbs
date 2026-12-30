@@ -1,7 +1,7 @@
 import Foundation
 
 // Klartext für die automatische Düngung (`AutoDosingState`, API v1.2): reine Logik ohne UI, damit sie ohne
-// Simulator prüfbar bleibt. Die Oberfläche (Pflege-Tab) kommt in Schritt 13b. Keine Zahlen aus der Regelung
+// Simulator prüfbar bleibt. Keine Zahlen aus der Regelung
 // im Text: Ziel und Grenzen sind noch nicht festgelegt, der Text bleibt deshalb allgemein.
 
 nonisolated struct AutoDosingText: Sendable, Equatable {
@@ -52,8 +52,10 @@ nonisolated enum AutoDosingRules {
     // MARK: Karte „Düngen“ in der Pflege (C60)
 
     /// Ein Satz: Ampel, Wort, Rest. „Aus“ ist grau (eine Wahl, kein Fehler), Sperren stehen mit Grund und Handlung da.
+    /// `dosing`: Die Düngerpumpe läuft gerade, egal wer die Dosis ausgelöst hat (Automatik, Zeitplan, App).
     /// Milliliter nennt nur das Blatt dahinter (Einheiten nur im Entwicklermodus, C57).
-    static func line(_ state: AutoDosingState?, settings: DeviceSettings?, calm: Bool, data: DataStatus, now: Date, timeZone: TimeZone) -> CareLine {
+    static func line(_ state: AutoDosingState?, settings: DeviceSettings?, calm: Bool, dosing: Bool = false, data: DataStatus, now: Date, timeZone: TimeZone) -> CareLine {
+        if dosing { return CareRules.asOf(dosingLine, data: data) }
         guard let settings else { return CareLine(.unknown, "Noch nicht geladen") }
         // Ein Dosierplan düngt auch ohne die Automatik: Dann darf hier nicht „du düngst selbst“ stehen (C63).
         let plan = planLine(settings, now: now, timeZone: timeZone).map { CareRules.asOf($0, data: data) }
@@ -82,13 +84,14 @@ nonisolated enum AutoDosingRules {
         case nil, .off: CareLine(.unknown, "Eingeschaltet", "das Gerät meldet noch nichts")
         case .idle: idleLine(calm: calm)
         case .waitingMix: CareLine(.good, "Dünger verteilt sich", state?.nextCheckUtc.map { "nächste Messung \(CareRules.whenText($0, now: now, timeZone: timeZone))" })
-        case .dosing: CareLine(.good, "Dünger wird gegeben")
+        case .dosing: dosingLine
         case .blocked where state?.reason == .pumpOff: pumpOffLine
         case .blocked: CareLine(blocked(state?.reason).level, blockedWord(state?.reason ?? .unknown), blocked(state?.reason).detail)
         case .unknown: CareLine(.unknown, "Unbekannt", "das Gerät meldet etwas Neues")
         }
     }
 
+    private static let dosingLine = CareLine(.good, "Dünger wird gegeben")
     private static func idleLine(calm: Bool) -> CareLine { CareLine(.good, "Nährstoffe passen", calm ? "du musst nichts tun" : "kein Dünger nötig") }
     /// Kurz, weil ein Tipp auf „Pause“ hierher führt: Ein zweizeiliger Satz schöbe die Karte darunter weg.
     private static let pumpOffLine = CareLine(.notice, "Wartet", "bis das Wasser wieder läuft")
@@ -155,20 +158,13 @@ nonisolated enum AutoDosingRules {
         }
     }
 
-    /// „Zuletzt gedüngt: vor 12 Minuten“. `nil` ohne Dosis heute.
+    /// „Zuletzt gedüngt: vor 12 Minuten“. Ohne gemeldeten Zeitpunkt „Heute schon gedüngt“, `nil` ohne Dosis heute.
     static func lastDoseText(_ state: AutoDosingState?, now: Date, timeZone: TimeZone) -> String? {
-        guard let last = state?.lastDoseUtc else { return nil }
+        guard let last = state?.lastDoseUtc else { return (state?.dosedTodayMl ?? 0) > 0 ? "Heute schon gedüngt" : nil }
         let seconds = now.timeIntervalSince(last).clampedInt
         if seconds < 60 { return "Zuletzt gedüngt: gerade eben" }
         if seconds < 90 * 60 { return "Zuletzt gedüngt: vor \(max(1, (seconds + 30) / 60)) Minuten" }
         let p = CirculationPlan.calendar(timeZone).dateComponents([.hour, .minute], from: last)
         return String(format: "Zuletzt gedüngt: heute um %d:%02d Uhr", p.hour ?? 0, p.minute ?? 0)
-    }
-
-    /// „Heute 3,5 ml“ (alle Dosierungen des Tages).
-    static func todayText(_ state: AutoDosingState?) -> String? {
-        guard let ml = state?.dosedTodayMl else { return nil }
-        let number = ml == ml.rounded() ? String(ml.clampedInt) : String(format: "%.1f", ml).replacingOccurrences(of: ".", with: ",")
-        return "Heute \(number) ml"
     }
 }

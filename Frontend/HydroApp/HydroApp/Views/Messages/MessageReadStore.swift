@@ -30,6 +30,9 @@ final class MessageReadStore {
 
     func unreadCount(_ events: [DeviceEvent]) -> Int { MessagesRules.unreadCount(events, state: state) }
 
+    /// Gibt es „Alles gelesen“? Erst wenn alles geladen ist: „gelesen“ gilt bis zu einem Zeitpunkt und träfe sonst auch, was noch fehlt.
+    func offersMarkAll(_ app: AppState) -> Bool { app.hasAllEvents && unreadCount(app.recentEvents) > 0 }
+
     private func update(_ next: MessageReadState) {
         guard next != state else { return }
         state = next

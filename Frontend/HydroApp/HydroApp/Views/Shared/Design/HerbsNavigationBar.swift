@@ -14,7 +14,7 @@ enum HerbsNavigationBar {
         }
         let ink = UIColor(HydroColors.ink)
         let appearance = UINavigationBarAppearance()
-        appearance.largeTitleTextAttributes = [.font: serif(.title1, maxSize: 40), .foregroundColor: ink]
+        appearance.largeTitleTextAttributes = [.font: serif(.title1, maxSize: 48), .foregroundColor: ink]
         appearance.titleTextAttributes = [.font: serif(.headline, maxSize: 28), .foregroundColor: ink]
         UINavigationBar.appearance().standardAppearance = appearance
         UINavigationBar.appearance().scrollEdgeAppearance = appearance

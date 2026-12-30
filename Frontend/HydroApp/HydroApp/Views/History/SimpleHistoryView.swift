@@ -5,10 +5,10 @@ import SwiftUI
 struct SimpleHistoryView: View {
     @Environment(AppState.self) private var app
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var model = HistoryModel(selected: Set(SimpleHistoryRules.metrics), standardRange: .week, defaults: .standard)
+    @State private var model = HistoryModel(selected: Set(SimpleHistoryRules.metrics), standardRange: .week, defaults: AppDefaults.store)
 
     /// Diagramme nach gemeldeten Sensoren: Lufttemperatur, Luftfeuchte und Licht gibt es nur, wenn das Gerät den Sensor meldet.
-    private var metrics: [Metric] { SimpleHistoryRules.metrics(sensors: app.state?.sensorStatus) }
+    private var metrics: [Metric] { SimpleHistoryRules.metrics(sensors: app.sensorStatus) }
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -18,7 +18,7 @@ struct SimpleHistoryView: View {
                     content
                 }
                 .padding()
-                .frame(maxWidth: 720)
+                .frame(maxWidth: 1040)
                 .frame(maxWidth: .infinity)
             }
             .task(id: app.historyTarget) {
@@ -37,21 +37,18 @@ struct SimpleHistoryView: View {
             await model.run(device: app.deviceEpoch, timeZone: app.deviceTimeZone) { app.client }
         }
         .refreshable { await model.load(client: app.client, device: app.deviceEpoch, timeZone: app.deviceTimeZone, force: true) }
+        .reloadsHistoryOnContact(model)
     }
 
     @ViewBuilder
     private var content: some View {
-        if let message = model.commonFailure {
-            HerbsCard(ornament: false) {
-                VStack(alignment: .leading, spacing: 12) {
-                    StatusLine(level: .warning, text: "Verlauf nicht verfügbar")
-                    Text(message).font(.hydroBody).foregroundStyle(HydroColors.ink)
-                    RetryButton(model: model)
-                }
-            }
+        if model.commonFailure != nil {
+            HistoryFailure(model: model)
         } else {
-            ForEach(Array(metrics.enumerated()), id: \.element) { index, metric in
-                SimpleHistoryCard(metric: metric, model: model).staggeredAppear(index: index)
+            WideColumns {
+                ForEach(Array(metrics.enumerated()), id: \.element) { index, metric in
+                    SimpleHistoryCard(metric: metric, model: model).staggeredAppear(index: index)
+                }
             }
         }
     }
@@ -69,18 +66,6 @@ private struct HistoryIntro: View {
 
     var body: some View {
         PageIntro(text: "So ging es deinen Kräutern zuletzt.", notice: oldText, spokenPrefix: "Gerade nicht aktualisiert. ")
-    }
-}
-
-private struct RetryButton: View {
-    @Environment(AppState.self) private var app
-    let model: HistoryModel
-
-    var body: some View {
-        Button("Erneut versuchen", systemImage: "arrow.clockwise") {
-            Task { await model.retry(client: app.client, device: app.deviceEpoch, timeZone: app.deviceTimeZone) }
-        }
-        .buttonStyle(PillButtonStyle(kind: .soft))
     }
 }
 
@@ -112,7 +97,7 @@ private struct SimpleHistoryCard: View {
 
     private var title: String { SimpleHistoryRules.title(for: metric) }
     private var threshold: Threshold? { app.settings?.thresholds[metric] }
-    private var failure: String? { model.isCurrent(metric) ? nil : model.failures[metric] }
+    private var failed: Bool { !model.isCurrent(metric) && model.failures[metric] != nil }
 
     var body: some View {
         let status = status
@@ -135,19 +120,19 @@ private struct SimpleHistoryCard: View {
     }
 
     private var status: HistoryStatus {
-        if failure != nil { return .failed }
+        if failed { return .failed }
         guard let chart = model.charts[metric] else { return .loading }
         guard let last = chart.series.allPoints.last else { return .empty }
-        return SimpleHistoryRules.status(for: metric, last: last, threshold: threshold, sensor: app.state?.sensorStatus[metric],
+        return SimpleHistoryRules.status(for: metric, last: last, threshold: threshold, sensor: app.sensorStatus?[metric],
                                          resolution: chart.resolution, data: app.dataStatus, now: model.checkedAt, timeZone: app.deviceTimeZone)
     }
 
     @ViewBuilder
     private func plot(isOld: Bool) -> some View {
-        if let failure {
+        if failed {
             filler {
-                Text(failure).font(.hydroBody).foregroundStyle(HydroColors.ink)
-                RetryButton(model: model)
+                Text(SimpleHistoryRules.failureText).font(.hydroBody).foregroundStyle(HydroColors.ink)
+                HistoryRetryButton(model: model)
             }
         } else if let chart = model.charts[metric] {
             let isEmpty = chart.series.isEmpty

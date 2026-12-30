@@ -76,12 +76,6 @@ nonisolated enum MessageRules {
         return day.formatted(Date.FormatStyle(date: .complete, time: .omitted).locale(Locale(identifier: "de_DE")))
     }
 
-    /// Derselbe Tag mitten im Satz: „heute“, „gestern“; Wochentage bleiben groß.
-    static func dayInSentence(_ day: Date, now: Date = Date(), calendar: Calendar = .current) -> String {
-        let title = dayTitle(day, now: now, calendar: calendar)
-        return ["Heute", "Gestern"].contains(title) ? title.lowercased() : title
-    }
-
     // MARK: Alarme
 
     /// Überschrift einer Warnung in Alltagssprache, auch für Mitteilungen.

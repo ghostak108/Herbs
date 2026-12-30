@@ -11,7 +11,7 @@ enum HydroColors {
     static let water = Color("HydroWater")
     /// Dünger, Akzente.
     static let earth = Color("HydroEarth")
-    /// Nur als Fläche mit `onSun`-Text; als Textfarbe `sunText` verwenden.
+    /// Nur als Fläche; als Textfarbe `sunText` verwenden.
     static let sun = Color("HydroSun")
     /// Gelb als Text oder Symbol (Hinweis, „bald nachsehen“).
     static let sunText = Color("HydroSunText")
@@ -24,18 +24,18 @@ enum HydroColors {
     static let slate = Color("HydroSlate")
     /// Lufttemperatur (gebrannter Ton).
     static let clay = Color("HydroClay")
+    /// Licht: Orange, damit es nie wie das Gelb für „Achtung“ aussieht (C79).
+    static let light = Color("HydroLight")
     /// Alarm, „jetzt handeln“.
     static let alert = Color("HydroAlert")
     static let background = Color("HydroBackground")
     static let card = Color("HydroCard")
     static let ink = Color("HydroInk")
     static let inkSecondary = Color("HydroInkSecondary")
-    /// Feine Kante um Karten und helle Pillen: Weiß auf Sand hat nur 1,03 : 1.
-    static let edge = ink.opacity(0.12)
+    /// Feine Kante um Karten und helle Pillen: Weiß auf Sand hat nur 1,03 : 1. Schriftfarbe mit 12 % Deckkraft, bei „Kontrast erhöhen“ 55 %.
+    static let edge = Color("HydroEdge")
     /// Text auf gefüllten Flächen in Marke, Grün, Blau, Rot.
     static let onAccent = Color("HydroOnAccent")
-    /// Text auf der gelben Fläche.
-    static let onSun = Color("HydroOnSun")
 }
 
 extension Metric {
@@ -48,10 +48,13 @@ extension Metric {
         case .levelPct: HydroColors.teal
         case .airTempC: HydroColors.clay
         case .airHumidityPct: HydroColors.cyan
-        case .lux: HydroColors.sunText
+        case .lux: HydroColors.light
         // M2: Luftdruck eigene Farbe (Grau-Blau), Wasserstand wie der Füllstand (derselbe Tank).
         case .airPressureHpa: HydroColors.slate
         case .waterLevelPct: HydroColors.teal
         }
     }
+
+    /// Farbe der Karte auf der Werte-Seite (C79): wie im Verlauf, nur der Tank ist blau wie Wasser.
+    var tileTint: Color { self == .levelPct ? HydroColors.water : accent }
 }

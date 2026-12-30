@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Karte mit der Pflanze der Startseite als Standbild, darunter der Inhalt (Meldungen, C63).
+/// Karte mit der Pflanze der Startseite als Standbild, darunter der Inhalt (Meldungen, Einstellungen).
 struct HeroCard<Content: View>: View {
     let mood: HomeLevel
     var height: CGFloat = 130

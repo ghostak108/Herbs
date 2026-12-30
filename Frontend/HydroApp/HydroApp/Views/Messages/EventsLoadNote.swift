@@ -3,7 +3,7 @@ import SwiftUI
 /// „Nicht geladen“ mit „Erneut versuchen“ (Meldungen und Ereignisse). Die App fragt auch von selbst alle 5 s nach.
 struct EventsLoadNote: View {
     /// Ein Teil ist da, es fehlt nur Älteres.
-    var partial = false
+    let partial: Bool
     @Environment(AppState.self) private var app
     @State private var isLoading = false
 

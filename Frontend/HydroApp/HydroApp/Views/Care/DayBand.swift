@@ -46,11 +46,13 @@ struct DayBand: View {
         Text(" ").frame(maxWidth: .infinity)
             .overlay {
                 Canvas { context, size in
+                    // Vorab gelesen: Eine Funktion im Canvas gehört nicht zum Hauptthread, `HydroColors` schon.
+                    let color = HydroColors.inkSecondary
                     func draw(_ text: GraphicsContext.ResolvedText, at x: Double) {
                         let half = text.measure(in: size).width / 2
                         context.draw(text, at: CGPoint(x: min(max(x * size.width, half), size.width - half), y: size.height / 2))
                     }
-                    func label(_ text: String) -> GraphicsContext.ResolvedText { context.resolve(Text(text).foregroundStyle(HydroColors.inkSecondary)) }
+                    func label(_ text: String) -> GraphicsContext.ResolvedText { context.resolve(Text(text).foregroundStyle(color)) }
                     guard let first = marks.first, let last = marks.last else { return }
                     let a = label("\(first.hour) Uhr"), b = label("\(last.hour) Uhr")
                     let needed = (a.measure(in: size).width + b.measure(in: size).width) / 2 + 12
@@ -63,7 +65,7 @@ struct DayBand: View {
                 }
             }
             .font(.caption)
-            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+            .dynamicTypeSize(...DynamicTypeSize.accessibility2)
     }
 }
 

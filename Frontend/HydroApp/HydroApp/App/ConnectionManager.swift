@@ -367,6 +367,28 @@ final class ConnectionManager {
     }
 }
 
+extension ConnectionManager {
+    /// Gibt es ein echtes Gerät, das man im Hintergrund fragen könnte?
+    var canReadOnce: Bool { source == .device && defaults.string(forKey: Key.lastEndpoint) != nil }
+
+    /// Einmal Zustand und Einstellungen holen, für das Widget im Hintergrund (C83). Nur lesend und ohne Suche; `AppState` und die laufende
+    /// Verbindung bleiben unberührt. `nil`, wenn unter der letzten Adresse kein gekoppeltes Herbs lesbar antwortet.
+    func readOnce() async -> (DeviceState, DeviceSettings)? {
+        guard canReadOnce, let endpoint = defaults.string(forKey: Key.lastEndpoint).flatMap(DeviceEndpoint.parse),
+              let device = await services.probe(endpoint, 3), device.info.apiVersion == DeviceInfo.supportedApiVersion else { return nil }
+        let token = tokens.token(for: device.id)
+        guard token != nil || !device.info.pairingRequired else { return nil }
+        let client = services.makeClient(device.endpoint, token)
+        guard let state = try? await client.state() else { return nil }
+        // Ohne Grenzwerte ließe sich der Zustand nicht bewerten: notfalls die letzten bekannten.
+        let fresh = try? await client.settings()
+        guard let settings = fresh ?? services.cache(device.id)?.load() else { return nil }
+        // Inzwischen abgemeldet oder umgestellt: Der Stand gehört nicht mehr hierher.
+        guard !Task.isCancelled, source == .device, device.info.pairingRequired == false || tokens.token(for: device.id) != nil else { return nil }
+        return (state, settings)
+    }
+}
+
 extension DeviceError {
     /// `details` eines API-Fehlers (z. B. `retry_after_s`).
     var apiDetails: [String: JSONValue]? {

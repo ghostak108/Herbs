@@ -21,7 +21,7 @@ struct HistoryBarChart: View {
 
     var body: some View {
         chart
-            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)     // Ausnahme 200 %: Achsen; Werte und Zeitraum stehen groß in der Karte
             .frame(height: min(height, HistoryChart.maxHeight))
             .transaction { $0.animation = nil }
             .drawIn()

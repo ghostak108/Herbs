@@ -17,7 +17,7 @@ private struct FeedbackOverlay<Card: View>: ViewModifier {
             .overlay(alignment: .top) {
                 if let feedback {
                     card(feedback)
-                        .dynamicTypeSize(...DynamicTypeSize.accessibility1)     // größer passt der Text nicht mehr auf die Seite
+                        .dynamicTypeSize(...DynamicTypeSize.accessibility3)     // größer passt der Text nicht mehr auf die Seite
                         .shadow(color: .black.opacity(0.15), radius: 12, y: 4)
                         .padding(.horizontal)
                         .padding(.top, 8)

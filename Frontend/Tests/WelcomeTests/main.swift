@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import SwiftUI
 
 // Test des Willkommensbildschirms (WelcomeRules). Aufruf: run-welcome-tests.sh
 var failures = 0
@@ -26,6 +27,28 @@ for tap in [CGPoint(x: 40, y: 380), CGPoint(x: 260, y: 350), CGPoint(x: 150, y: 
     let radius = WelcomeRules.revealRadius(from: tap, in: screen)
     let corners = [CGPoint.zero, CGPoint(x: 300, y: 0), CGPoint(x: 0, y: 400), CGPoint(x: 300, y: 400)]
     check(corners.allSatisfy { hypot($0.x - tap.x, $0.y - tap.y) <= radius + 0.001 }, "Kreis deckt alle Ecken ab \(tap)")
+}
+
+// C80: Aufrichten beim Start, einmal je Start.
+check(!LaunchRules.countsAsStart(away: .seconds(599)), "kurz weg: kein neuer Start")
+check(LaunchRules.countsAsStart(away: .seconds(600)), "10 Minuten weg: neuer Start")
+check(LaunchRules.wait(hasData: true) < LaunchRules.wait(hasData: false), "ohne Werte wartet die Pflanze länger")
+MainActor.assumeIsolated {
+    func want(_ ok: Bool, _ m: String) { check(ok, m) }
+    let rise = LaunchRise()
+    want(rise.isHanging, "Kaltstart: hängt")
+    rise.release(hasData: false)
+    want(!rise.isHanging, "aufgerichtet")
+    want(rise.takeGrey(), "Werte kommen nach dem grauen Aufrichten: nur umfärben")
+    want(!rise.takeGrey(), "Umfärben nur einmal")
+    rise.scene(.active)
+    want(!rise.isHanging, "wieder aktiv ohne Hintergrund (Mitteilungszentrale): kein neuer Start")
+    rise.scene(.background); rise.scene(.inactive); rise.scene(.active)
+    want(!rise.isHanging, "sofort zurück: kein neuer Start")
+    rise.begin()
+    want(rise.isHanging, "neuer Start: hängt wieder")
+    rise.release(hasData: true)
+    want(!rise.takeGrey(), "mit Werten aufgerichtet: kein zweiter Wechsel")
 }
 
 print("\(checks - failures) von \(checks) Prüfungen ok")

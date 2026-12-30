@@ -15,10 +15,13 @@ nonisolated struct HistoryStatus: Sendable, Equatable {
 
     static let loading = HistoryStatus(level: .unknown, word: "Lade …")
     static let empty = HistoryStatus(level: .unknown, word: "Noch leer", rest: " · es fehlen Messwerte")
-    static let failed = HistoryStatus(level: .action, word: "Nicht geladen")
+    static let failed = HistoryStatus(level: .unknown, word: "Nicht geladen")
 }
 
 nonisolated enum SimpleHistoryRules {
+    /// Gerät erreichbar, Verlauf nicht: Die Ursache nennt nur der Entwicklermodus (C63, Fund 14).
+    static let failureText = "Dein Herbs schickt den Verlauf gerade nicht."
+
     /// Die zwei Kurven der einfachen Ansicht (alle anderen Messgrößen gibt es im Entwicklermodus).
     static let metrics: [Metric] = [.ecMsCm, .waterTempC]
 

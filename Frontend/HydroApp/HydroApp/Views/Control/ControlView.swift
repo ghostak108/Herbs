@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Steuerung (Entwicklermodus): Tauchpumpe (Zeitplan/An/Aus) und Düngerpumpe (Menge in ml, Bestätigung, Stopp), je eine Karte wie in der Pflege.
+/// Steuerung (Entwicklermodus): Tauchpumpe (Zeitplan/An/Aus), Düngerpumpe (Menge in ml, Bestätigung, Stopp) und Düngeautomatik (Ein/Aus, Sperrgrund), je eine Karte wie in der Pflege.
 /// Die Ansicht begrenzt nur die Eingabe; die Prüfungen macht das Gerät, Ablehnungen erscheinen als Meldung. Sätze: `ControlStatusRules`.
 struct ControlView: View {
     @Environment(AppState.self) private var app
@@ -25,11 +25,12 @@ private struct ControlContent: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                PageIntro(text: "Beide Pumpen von Hand schalten.", notice: app.state == nil ? nil : HomeRules.notCurrent(app.dataStatus)?.headline)
+                PageIntro(text: "Pumpen und Düngeautomatik schalten.", notice: app.state == nil ? nil : HomeRules.notCurrent(app.dataStatus)?.headline)
                 if let state = app.state {
                     // Alle halbe Minute neu rechnen, damit die Restzeit der Pause nicht veraltet.
                     TimelineView(.periodic(from: .now, by: 30)) { timeline in circulationCard(state.actuators.circulation, now: timeline.date) }
                     dosingCard(state.actuators.dosing)
+                    TimelineView(.periodic(from: .now, by: 30)) { timeline in autoCard(state.autoDosing, now: timeline.date) }
                 } else {
                     NoConnectionView(place: .inline)
                 }
@@ -100,13 +101,13 @@ private struct ControlContent: View {
                     Text("Noch \(ControlRules.number(dosing.remainingMl)) ml").opacity(running ? 1 : 0).accessibilityHidden(!running)
                 }
                 .monospacedDigit().foregroundStyle(HydroColors.ink)
-                .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+                .dynamicTypeSize(...DynamicTypeSize.accessibility3)
                 Button { if running { Task { await model.stopDosing() } } else { asksDose = true } } label: {
                     Label(running ? "Dosierung stoppen" : "Dosieren …", systemImage: running ? "stop.fill" : "eyedropper")
                 }
                 .buttonStyle(PillButtonStyle(kind: running ? .alert : .primary))
-                // „Stoppen“ hängt nie am Stand der Daten.
-                .disabled(model.isSending || (!running && (maxVolume == nil || !app.dataStatus.allowsDosing)))
+                // „Stoppen“ ist nie gesperrt, auch nicht, solange ein anderer Befehl wartet (C04).
+                .disabled(!running && (model.isSending || maxVolume == nil || !app.dataStatus.allowsDosing))
                 note(limits(dosing))
             }
         }
@@ -119,18 +120,39 @@ private struct ControlContent: View {
         return "\(hour) Je Gabe \(ControlRules.number(ControlRules.minVolumeMl)) bis \(ControlRules.number(maxVolume)) ml, alles Weitere prüft das Gerät."
     }
 
+    // MARK: Düngeautomatik
+
+    /// Ältere Geräte kennen die Automatik nicht: dann keine Karte.
+    @ViewBuilder
+    private func autoCard(_ auto: AutoDosingState?, now: Date) -> some View {
+        if let line = ControlStatusRules.autoLine(auto, settings: app.settings, data: app.dataStatus, receivedAt: app.lastDataAt, now: now, timeZone: app.deviceTimeZone) {
+            HerbsCard(ornament: false) {
+                VStack(alignment: .leading, spacing: 14) {
+                    StatusHeader(title: "Düngeautomatik", status: status(line, idle: app.settings?.autoDosing?.enabled == false), reserved: ControlStatusRules.reservedAuto.map { status($0) })
+                    HerbsToggleRow(isOn: Binding(get: { app.settings?.autoDosing?.enabled ?? false },
+                                                 set: { on in Task { await model.setAutoDosing(enabled: on) } })) {
+                        Text("Automatisch düngen").foregroundStyle(HydroColors.ink)
+                    }
+                    .dynamicTypeSize(...DynamicTypeSize.accessibility3)
+                    .disabled(ControlStatusRules.autoSwitchLocked(app.settings, data: app.dataStatus, isSending: model.isSending))
+                    note(ControlStatusRules.autoNote(auto, data: app.dataStatus, timeZone: app.deviceTimeZone))
+                }
+            }
+            .accessibilityElement(children: .contain)
+        }
+    }
+
     // MARK: Gemeinsames
 
     private func note(_ text: String) -> some View {
         Text(text).font(.footnote).foregroundStyle(HydroColors.inkSecondary)
-            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+            .dynamicTypeSize(...DynamicTypeSize.accessibility2)
             .fixedSize(horizontal: false, vertical: true)
     }
 
-    /// `idle`: „Bereit“ ist kein unbekannter Zustand, bekommt also nicht dessen gestrichelten Kreis.
+    /// `idle`: „Bereit“ und eine ausgeschaltete Automatik sind kein unbekannter Zustand, bekommen also nicht dessen gestrichelten Kreis.
     private func status(_ line: CareLine, idle: Bool = false) -> StatusHeader.Status {
-        .init(level: badgeLevel(line.level), word: line.word, rest: line.rest,
-              symbol: idle && line.level == .unknown && app.dataStatus == .current ? "pause.circle.fill" : nil)
+        .init(line, symbol: idle && line.level == .unknown && app.dataStatus == .current ? "pause.circle.fill" : nil)
     }
 }
 

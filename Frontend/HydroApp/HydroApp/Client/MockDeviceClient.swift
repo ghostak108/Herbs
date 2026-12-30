@@ -168,9 +168,6 @@ actor MockDeviceClient: DeviceClient {
     /// Ultraschall-Wasserstand „verbaut“ (Standard: nein, wie ein Gerät ohne Pos. 21).
     func setWaterLevelInstalled(_ installed: Bool) { waterLevelInstalled = installed }
 
-    /// Klimaautomatik an/aus (Standard: fehlt wie bei einem älteren Gerät). Nur für Tests und Vorschau.
-    func setClimateControl(_ settings: ClimateSettings?) { store.climateControl = settings }
-
     private func isInstalled(_ metric: Metric) -> Bool {
         switch metric {
         case .ph: phInstalled

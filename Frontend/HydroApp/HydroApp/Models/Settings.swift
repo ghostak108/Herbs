@@ -328,8 +328,6 @@ nonisolated struct SettingsPatch: Encodable, Sendable, Equatable {
     /// Nur der Schalter; Ziel, Band, Dosis und Grenzen bleiben, wie sie sind (Merge-Patch).
     mutating func setAutoDosingEnabled(_ enabled: Bool) { set(["auto_dosing", "enabled"], to: .bool(enabled)) }
 
-    mutating func setClimateControlEnabled(_ enabled: Bool) { set(["climate_control", "enabled"], to: .bool(enabled)) }
-
     mutating func replaceCirculationSchedules(_ list: [CirculationSchedule]) throws {
         set(["schedules", "circulation"], to: try JSONValue(encoding: list))
     }

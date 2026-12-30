@@ -11,10 +11,10 @@ struct LimitsPage: View {
     var body: some View {
         SettingsCards(intro: SettingsPage.limits.intro) {
             if model.draft != nil {
-                ForEach(SettingsMenu.limitMetrics(sensors: app.state?.sensorStatus, stored: stored)) { metric in
+                ForEach(SettingsMenu.limitMetrics(sensors: app.sensorStatus, stored: stored)) { metric in
                     LimitCard(metric: metric, threshold: model.thresholdBinding(metric), stored: model.base?.thresholds[metric])
                 }
-                if app.state?.sensorStatus[.levelPct] != .notInstalled { levelCard }
+                if app.sensorStatus?[.levelPct] != .notInstalled { levelCard }
                 SettingsFootnote("Ein Griff ganz am Rand heißt: keine Grenze. Dann kommt dafür auch keine Warnung.")
             }
         }
@@ -52,8 +52,7 @@ private struct LimitTitle: View {
     let metric: Metric
 
     var body: some View {
-        Text(HomeRules.title(for: metric)).font(.herbsTitle).foregroundStyle(HydroColors.ink)
-            .lineLimit(1).minimumScaleFactor(0.7).accessibilityAddTraits(.isHeader)
+        SettingsCardTitle(HomeRules.title(for: metric)).lineLimit(1).minimumScaleFactor(0.7)
     }
 }
 

@@ -31,8 +31,7 @@ struct MessagesView: View {
         .helpSheet($helpTopic)
         .navigationTitle(AppSection.messages.title)
         .toolbar {
-            // Erst wenn alles geladen ist: „gelesen“ gilt bis zu einem Zeitpunkt und träfe sonst auch, was noch fehlt.
-            if app.hasAllEvents, store.unreadCount(app.recentEvents) > 0 {
+            if store.offersMarkAll(app) {
                 ToolbarItem(placement: .automatic) {
                     Button("Alles gelesen") {
                         taps += 1
@@ -75,7 +74,7 @@ struct MessagesView: View {
 
     private func dayTitle(_ day: Date) -> some View {
         Text(MessageRules.dayTitle(day)).font(.herbsTitle).foregroundStyle(HydroColors.ink)
-            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+            .dynamicTypeSize(...DynamicTypeSize.accessibility3)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.top, 18).padding(.bottom, 8)
             .accessibilityAddTraits(.isHeader)
@@ -89,7 +88,7 @@ struct MessagesView: View {
             let text = app.hasAllEvents ? "In den letzten 7 Tagen ist nichts passiert."
                 : app.connection == .disconnected ? "Die Meldungen kommen, sobald dein Herbs wieder da ist." : "Die letzten 7 Tage werden geladen."
             Text(text).font(.hydroBody).foregroundStyle(HydroColors.inkSecondary)
-                .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+                .dynamicTypeSize(...DynamicTypeSize.accessibility3)
                 .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 18)
         }
     }
@@ -137,11 +136,7 @@ private struct MessagesHeadCard: View {
 
     private func helpTopic(_ head: MessagesHead?) -> HelpTopic? {
         guard case .help(let action) = head?.button else { return nil }
-        return switch action {
-        case .alarmHelp(let code): .forAlarm(code)
-        case .blockHelp(let reason): .forBlock(reason)
-        case .resumePump, .choosePlan: nil
-        }
+        return action.helpTopic
     }
 }
 
@@ -215,7 +210,7 @@ private struct MessageRow: View {
                     .accessibilityLabel("Was tun? \(item.title)")
                 }
             }
-            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+            .dynamicTypeSize(...DynamicTypeSize.accessibility2)
         } sign: {
             sign
         }

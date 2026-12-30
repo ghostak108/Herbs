@@ -1,6 +1,6 @@
 import Foundation
 
-/// Hauptbereiche der App: Tabs auf dem iPhone, Sidebar auf dem Mac. Die Ansichten dazu stehen in `ContentView`,
+/// Hauptbereiche der App: Tabs auf dem iPhone, Seitenleiste auf Mac und iPad. Die Ansichten dazu stehen in `ContentView`,
 /// damit die Zuordnung ohne UI testbar bleibt.
 enum AppSection: String, CaseIterable, Identifiable, Hashable {
     case home, care, simpleHistory, messages, dashboard, history, control, events, settings

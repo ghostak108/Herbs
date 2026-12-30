@@ -8,6 +8,6 @@ OUT="$(mktemp -d)/welcome-tests"
 
 source "$FRONTEND/Tests/Support/swift-flags.sh"
 swiftc "${SWIFT_FLAGS[@]}" -o "$OUT" \
-  "$SRC/Views/Welcome/WelcomeRules.swift" "$SRC/Views/Welcome/SetupRules.swift" "$FRONTEND/Tests/WelcomeTests/main.swift" 2>&1 | grep -E "error|warning" | head -40 || true
+  "$SRC/Views/Welcome/WelcomeRules.swift" "$SRC/Views/Welcome/SetupRules.swift" "$SRC/App/LaunchRise.swift" "$FRONTEND/Tests/WelcomeTests/main.swift" 2>&1 | grep -E "error|warning" | head -40 || true
 
 "$OUT"

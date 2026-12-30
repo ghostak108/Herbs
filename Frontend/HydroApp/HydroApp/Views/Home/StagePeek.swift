@@ -19,12 +19,15 @@ struct StagePeek: View {
     let run: (HomeAction) -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     /// Bleibt stehen, während der grüne Knopf ausblendet.
     @State private var last: HomeAction?
 
     private var active: Bool { action != nil }
     /// Abstand zum Bildschirmrand: Rand der Karte plus Luft darin.
     private static let inner: CGFloat = 24
+    /// Mit „Transparenz reduzieren“ legt iOS hinter die Tab-Leiste eine deckende Fläche, die etwa 10 pt über sie hinausragt (gemessen in C77).
+    private var barVeil: CGFloat { reduceTransparency ? 14 : 0 }
 
     var body: some View {
         Group {
@@ -54,7 +57,7 @@ struct StagePeek: View {
         }
         .staggeredAppear(index: 1)
         .overlay(alignment: .top) { SheetGrip().padding(.top, 6) }
-        .padding(.bottom, bottomInset + 6)
+        .padding(.bottom, bottomInset + 6 + barVeil)
         .frame(maxWidth: 720)
         .frame(maxWidth: .infinity)
         .background { StageSheet(offset: offset, below: valuesHeight) }
@@ -72,7 +75,7 @@ struct StagePeek: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(PeekPress())
-        .modifier(OpensValues(values: values))
+        .modifier(OpensValues(values: values, open: open))
     }
 
     // MARK: Etwas zu tun
@@ -107,23 +110,25 @@ struct StagePeek: View {
                 ForEach(values) { Image(systemName: badgeLevel($0.level).symbol).foregroundStyle(badgeLevel($0.level).color) }
             }
             .font(.footnote.weight(.semibold))
-            .dynamicTypeSize(...DynamicTypeSize.xLarge)
+            .dynamicTypeSize(...DynamicTypeSize.xLarge)     // Ausnahme 200 %: nur Zeichen, und bei Bedienungshilfen-Schrift nicht zu sehen
             .fixedSize()
             .frame(minWidth: 84, minHeight: 56)
             .contentShape(Rectangle())
         }
         .buttonStyle(PeekPress())
-        .modifier(OpensValues(values: values))
+        .modifier(OpensValues(values: values, open: open))
     }
 }
 
 /// Gleiche Ansage für Ringe und Zeichen: Die Namen stehen nicht auf der Karte, VoiceOver nennt sie deshalb immer mit.
 private struct OpensValues: ViewModifier {
     let values: [PeekValue]
+    let open: () -> Void
     func body(content: Content) -> some View {
         content
             .accessibilityElement(children: .ignore)
             .accessibilityAddTraits(.isButton)
+            .accessibilityAction { open() }      // `ignore` nimmt dem Knopf am Mac seine Aktion, VoiceOver löste nichts aus (C51)
             .accessibilityLabel("Werte ansehen")
             .accessibilityValue(values.map { "\($0.title): \($0.text)" }.joined(separator: ", "))
             .accessibilityHint("Springt zu den Messwerten")
@@ -217,7 +222,7 @@ private struct RingRow: View, Equatable {
                 .animation(reduceMotion ? nil : .smooth(duration: 0.5), value: value.level)
             }
         }
-        .dynamicTypeSize(...(stacked ? DynamicTypeSize.accessibility2 : .xxxLarge))
+        .dynamicTypeSize(...(stacked ? DynamicTypeSize.accessibility2 : .xxxLarge))     // Ausnahme 200 %: `stacked` gilt ab der ersten Bedienungshilfen-Stufe
         .onAppear { filled = true }
     }
 }

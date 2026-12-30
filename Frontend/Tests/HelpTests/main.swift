@@ -32,15 +32,11 @@ check(HelpTopic.forAlarm("etwas_neues") == .unknownWarning, "unbekannter Code: a
 check(HelpTopic.forAlarm("sensor_error:neu") == .sensorError, "unbekannter Sensorfehler")
 check(HelpTopic.forAlarm("sensor_error:level_pct") == .levelSensor, "Füllstandsensor hat eigene Seite")
 
-// Sperrgründe der automatischen Düngung und abgelehnte Befehle (409).
+// Sperrgründe der automatischen Düngung.
 for r in AutoDosingBlockReason.allCases {
     check(complete(HelpTopic.forBlock(r)), "Sperrgrund \(r.rawValue): Text vollständig")
     check((HelpTopic.forBlock(r) == .unknownPause) == (r == .unknown), "Sperrgrund \(r.rawValue): eigene Hilfe")
 }
-for code in ["dosing_busy", "dosing_too_soon", "dosing_limit_reached", "not_calibrated", "circulation_off", "dry_run_protection"] {
-    check(HelpTopic.forCommand(code) != nil, "Befehl abgelehnt (\(code)): Hilfe")
-}
-check(HelpTopic.forCommand("bad_request") == nil, "kein Sperrgrund: keine Hilfe")
 
 // MARK: Bereiche
 check(HelpArea.allCases.flatMap(\.topics).count == HelpTopic.allCases.count, "jedes Thema in genau einem Bereich")

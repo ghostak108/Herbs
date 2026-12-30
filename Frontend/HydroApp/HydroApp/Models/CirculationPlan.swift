@@ -106,7 +106,10 @@ nonisolated enum CirculationPlan {
             let length = start < end ? end - start : (start > end ? end + 86_400 - start : 0)
             guard length > 0 else { continue }
             let period = schedule.cycle.map { $0.onS + $0.offS } ?? 0
-            for offset in -1...8 {
+            // Ein Fenster ist kürzer als ein Tag, also folgen die Kandidaten einer Zeile zeitlich aufeinander, und nach dem ersten
+            // Treffer kommt kein früherer mehr. Ausnahme: Eine Uhrzeit, die es wegen der Zeitumstellung nicht gibt, verschiebt der
+            // Kalender nach hinten, teils um einen ganzen Tag. Nach so einem Kandidaten geht die Suche weiter.
+            row: for offset in -1...8 {
                 guard let day = cal.date(byAdding: .day, value: offset, to: dayStart),
                       schedule.days.contains(Weekday(calendarWeekday: cal.component(.weekday, from: day))) else { continue }
                 var k = 0
@@ -115,9 +118,12 @@ nonisolated enum CirculationPlan {
                     if k > 0 && (period <= 0 || at >= length) { break }
                     // `phase` rechnet mit Uhrzeiten, also muss auch der Kandidat eine Uhrzeit sein (Zeitumstellung).
                     // Die Gegenprüfung verwirft Zeiten, die es in dieser Nacht nicht gibt.
-                    if let candidate = wallClock(start + at, after: day, cal), candidate > date,
-                       best == nil || candidate < best!,
-                       case .running = phase(of: schedule, at: candidate, timeZone: timeZone) { best = candidate }
+                    if let candidate = wallClock(start + at, after: day, cal), candidate > date {
+                        let isEarlier = best.map { candidate < $0 } ?? true
+                        let isHit = if isEarlier, case .running = phase(of: schedule, at: candidate, timeZone: timeZone) { true } else { false }
+                        if isHit { best = candidate }
+                        if isHit || !isEarlier, shows(start + at, after: day, candidate, cal) { break row }
+                    }
                     if period <= 0 { break }
                     k += 1
                 }
@@ -137,6 +143,13 @@ nonisolated enum CirculationPlan {
                 return at
             }
         }.min()
+    }
+
+    /// Zeigt die Uhr bei `date` wirklich `seconds` nach Mitternacht von `day`? `false`, wenn `wallClock` ausweichen musste.
+    private static func shows(_ seconds: Int, after day: Date, _ date: Date, _ cal: Calendar) -> Bool {
+        guard let target = cal.date(byAdding: .day, value: seconds / 86_400, to: day), cal.isDate(date, inSameDayAs: target) else { return false }
+        let p = cal.dateComponents([.hour, .minute, .second], from: date)
+        return (p.hour ?? 0) * 3600 + (p.minute ?? 0) * 60 + (p.second ?? 0) == seconds % 86_400
     }
 
     /// Zeitpunkt, an dem die Uhr `seconds` nach Mitternacht von `day` zeigt (ab 86400 am Folgetag).

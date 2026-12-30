@@ -31,7 +31,7 @@ struct StatusHeader: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 10) {
                 Text(title).font(.herbsTitle).foregroundStyle(HydroColors.ink)
-                    .lineLimit(titleLines).minimumScaleFactor(0.7).fixedSize(horizontal: false, vertical: titleLines > 1)
+                    .lineLimit(lineLimit).minimumScaleFactor(0.7).fixedSize(horizontal: false, vertical: lineLimit > 1)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityAddTraits(.isHeader)
                 SwapChange(value: status, key: { $0.level }) { status, fade in
@@ -42,7 +42,7 @@ struct StatusHeader: View {
                 }
                 .accessibilityHidden(true)
             }
-            .dynamicTypeSize(...DynamicTypeSize.accessibility1)     // bleibt kleiner als der Seitentitel, „Wassertemperatur“ passt in eine Zeile
+            .dynamicTypeSize(...DynamicTypeSize.accessibility3)     // bleibt kleiner als der Seitentitel
             ZStack(alignment: .topLeading) {
                 // Platz für die üblichen Sätze, damit die Karte beim Wechsel des Zustands gleich hoch bleibt.
                 Text(" ").lineLimit(lines, reservesSpace: true).accessibilityHidden(true)
@@ -59,10 +59,18 @@ struct StatusHeader: View {
         }
     }
 
+    /// Bei Bedienungshilfen-Schrift trennt sich „Wassertempera-tur“: In einer Zeile wäre es auf halbem Weg zu 200 % abgeschnitten (C77).
+    private var lineLimit: Int { typeSize.isAccessibilitySize ? max(titleLines, 2) : titleLines }
     private var lines: Int { typeSize > .xLarge ? 2 : 1 }
 
     private func sentence(_ status: Status) -> Text {
         let word = Text(status.word).fontWeight(.semibold).foregroundStyle(status.level.color)
         return Text("\(word)\(Text(status.rest).foregroundStyle(HydroColors.inkSecondary))")
+    }
+}
+
+extension StatusHeader.Status {
+    init(_ line: CareLine, symbol: String? = nil) {
+        self.init(level: badgeLevel(line.level), word: line.word, rest: line.rest, symbol: symbol)
     }
 }

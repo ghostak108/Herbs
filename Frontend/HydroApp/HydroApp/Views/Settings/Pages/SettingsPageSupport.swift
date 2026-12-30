@@ -62,7 +62,7 @@ private struct SettingsPageFrame: ViewModifier {
                             .fill(HydroColors.card).shadow(color: .black.opacity(0.08), radius: 10, y: -2)
                             .ignoresSafeArea(edges: .bottom)
                     }
-                    .geometryGroup()      // bewegt sich als Ganzes, sonst laufen Knopffläche und Kante auseinander
+                    .geometryGroup()      // bewegt sich als Ganzes, sonst laufen Knopffläche und Beschriftung auseinander
                     .transition(reduceMotion ? .identity : .move(edge: .bottom).combined(with: .opacity))
                 }
             }
@@ -134,8 +134,8 @@ struct SettingsChangesBar: View {
             }
         }
         .onChange(of: model.changes.count, initial: true) { _, new in if new > 0 { count = new } }
-        // Die Leiste liegt über dem Inhalt: Noch größer bliebe mit offener Tastatur kein Platz für das Eingabefeld.
-        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+        // Die Leiste liegt über dem Inhalt, mehr als 200 % nähme ihm den Platz. Mit offener Tastatur ist sie bei diesen Schriften weg.
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
         .frame(maxWidth: 720)
         .padding(.horizontal, 16).padding(.top, 14).padding(.bottom, 10)
         .frame(maxWidth: .infinity)
@@ -158,7 +158,7 @@ struct SettingsChangesBar: View {
     private func conflictText(_ conflict: SettingsConflict) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Label("Am Gerät wurde inzwischen etwas geändert.", systemImage: "arrow.triangle.2.circlepath")
-                .font(.headline).foregroundStyle(HydroColors.sunText)
+                .font(.hydroLabel).foregroundStyle(HydroColors.sunText)
             Text("Es wurde noch nichts gesichert. Deine Änderungen: \(conflict.summary(developer: appMode == .developer)).")
                 .font(.subheadline).foregroundStyle(HydroColors.inkSecondary).lineLimit(5)
         }
@@ -226,6 +226,7 @@ struct SettingsPageDestination: View {
     @ViewBuilder private var destination: some View {
         switch page {
         case .device: DevicePage()
+        case .herbs: HerbsPage()
         case .notifications: NotificationsPage()
         case .limits: LimitsPage()
         case .data: DataLimitsPage()

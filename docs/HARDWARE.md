@@ -1,8 +1,8 @@
 # HARDWARE – Elektrik, Pins, Sicherheit, Teile
 
-Quelle für Firmware, CAD und Einkauf. Teile und Status: `Stueckliste.csv` · Maße: `CAD-BAUTEILE.md` · Vertrag: `API.md` · Bild: `Elektrik-Architektur.drawio` (V5, **nur Übersicht und teilweise überholt, nicht danach verdrahten**).
+Quelle für Firmware, CAD und Einkauf. Teile und Status: `Stueckliste.csv` · Maße: `CAD-BAUTEILE.md` · Vertrag: `API.md` · Bild: `Elektrik-Architektur.drawio` (V6 mit Schaltplan und Lochraster) · Löten und erstes Einschalten: `LOCHRASTER.md`.
 
-Stand: 2026-12-22 (Gesamtprüfung). **Noch nichts aufgebaut, nichts gemessen.** Kennzeichnung: **[DB]** Datenblatt · **[H]** Händler/Hersteller-Seite · **[R]** gerechnet · **[V]** Vorschlag. Belege mit Links: `Archiv/Pruefung-2026-12-22/06-elektronik.md`.
+Stand: 2026-12-29 (C32). **Noch nichts aufgebaut, nichts gemessen.** Kennzeichnung: **[DB]** Datenblatt · **[H]** Händler/Hersteller-Seite · **[R]** gerechnet · **[V]** Vorschlag. Belege mit Links: `Archiv/Pruefung-2026-12-22/06-elektronik.md`.
 
 ## 1. Systembild
 
@@ -12,12 +12,12 @@ Stand: 2026-12-22 (Gesamtprüfung). **Noch nichts aufgebaut, nichts gemessen.** 
 
 | Teil | Festlegung |
 |---|---|
-| Netzteil | 5 V, **mindestens 3 A, Hohlstecker** (Entscheidung 46), CE, Schutzklasse II, steht außerhalb des Spritzbereichs. Ohne Dosierpumpe reichen 2 A (Spitze ca. 1,7 A), mit Dosierpumpe ca. 2,4 A bei versetztem Start [R] |
-| Sicherung | Aufnehmen (Entscheidung 5). Vorschlag: RUEF135 am Eingang, je Pumpe RXEF075 [DB]. Eine Polyfuse löst erst beim doppelten Haltestrom aus, deshalb Netzteil und Sicherung **zusammen** wählen |
+| Netzteil | 5 V, **mindestens 3 A, Hohlstecker** (Entscheidung 46), CE, Schutzklasse II, steht außerhalb des Spritzbereichs. Ohne Dosierpumpe reichen 2 A (Spitze ca. 1,7 A), mit Dosierpumpe ca. 2,4 A bei versetztem Start [R]. Gewählt: GST25E05-P1J, 5 V 4 A. Das kleinere PCE12 (2,4 A) passt **nicht** zur Sicherung |
+| Sicherung | F1 am Eingang **PFRA 135** (hält 1,35 A, löst bei 2,7 A aus), F2 und F3 je Pumpe **PFRA 075** (0,75 / 1,5 A) [H]. Gleiche Werte wie RUEF135 und RXEF075, die BerryBase nicht führt. Eine Polyfuse löst erst beim doppelten Haltestrom aus, deshalb muss das Netzteil mehr als 2,7 A liefern: 4 A reichen. Bei 40 °C hält F1 nur noch ca. 1,12 A (Wert des RUEF135 [DB]). Umwälz- und Dosierpumpe zusammen brauchen ca. 1,14 A [R], das ist nur für die kurze Dosis in Ordnung. Werte nach gemessenem Anlaufstrom bestätigen |
 | Elko | 470 µF, mindestens 16 V, nahe am ESP32. Er überbrückt nur ca. 0,6 ms [R], den Pumpenanlauf muss das Netzteil liefern. Kabel kurz und mindestens AWG 22 |
 | Pumpenstart | Pumpen nie gleichzeitig einschalten, 500 ms Versatz in der Firmware [V] |
 | Brücke J1 | steckbar zwischen 5-V-Schiene und Board-Pin „V5“. **Zum Flashen J1 ziehen**, sonst speist der Mac die ganze Schiene samt Pumpen |
-| Masse | Sternpunkt am Netzteileingang, Pumpenstrom nicht über den GND-Pin des ESP32 oder die Sensormasse |
+| Masse | Sternpunkt an Klemme K1.2, drei getrennte Leitungen: Last, ESP32, Sensoren. Pumpenstrom nie über den GND-Pin des ESP32 oder die Sensormasse |
 | Spannung an „V5“ | nur 5 V. Unter 4,6 V sind die 3,3 V nicht mehr sicher [DB] |
 
 ## 3. Pinbelegung und Verdrahtung
@@ -26,12 +26,13 @@ Board: BerryBase NMCU-ESP32-U, WROOM-32 mit Platinenantenne, **38 Pins**, CP2102
 
 | Pin | Bauteil | Widerstand / Zusatz | ab |
 |---|---|---|---|
-| 3V3, GND | BME280, TDS, DS18B20, Pull-ups | Sensormasse getrennt zum Sternpunkt | C12 |
+| 3V3 | BME280, BH1750, DS18B20, Pull-ups (TDS nur zum Testen, Brücke J2) | – | C12 |
+| GND | TDS, Schwimmer, DS18B20 | eigene Sensormasse zum Sternpunkt. BME280, BH1750 und microSD an den GND-Pins des ESP32. Auf dem Steckbrett ohne Pumpe reicht ein GND | C12 |
 | GPIO21 SDA / GPIO22 SCL | BME280 (0x76/0x77), BH1750 (0x23), evtl. DS3231 (0x68) | Pull-ups meist auf dem Modul, sonst 4,7 kΩ | C12 |
 | GPIO4 | DS18B20 | 4,7 kΩ nach 3V3 | C12 |
 | GPIO34 | Schwimmer (ADC1, nur Eingang, kein interner Pull) | 10 kΩ nach 3V3, Schalter nach GND, Endwiderstände siehe Abschnitt 4 | C12 |
-| GPIO35 | TDS-Signal (Grove gelb; rot = 3V3, schwarz = GND) | keiner | C12 |
-| GPIO27 | reserviert: schaltbare Versorgung des TDS-Sensors | – | offen (43) |
+| GPIO35 | TDS-Signal (Grove gelb; rot = GPIO27, schwarz = GND) | 0,1 µF nach GND | C12 |
+| GPIO27 | Versorgung des TDS-Sensors, schaltbar (Entscheidung 43) | direkt. Sensor braucht 3-6 mA [H], der Pin liefert 20 mA, auf höchster Treiberstufe 40 mA [DB]. Dabei fallen ca. 0,1 V ab (Standardstufe ca. 0,2 V) [R]. Rückfall: Brücke J2 auf 3V3 | C12 |
 | GPIO25 | MOSFET 1, Tauchpumpe | Gate-Pulldown 10 kΩ **Pflicht**, beim Booten ist der Pin hochohmig | C17 |
 | GPIO26 | MOSFET 2, Dosierpumpe | Gate-Pulldown 10 kΩ, auch ohne Pumpe | C17, Pumpe C23 |
 | GPIO5 / 18 / 19 / 23 | microSD ADA254: CS / CLK / DO / DI | Modul an die 5-V-Schiene, Signale bleiben 3,3 V | C19 |
@@ -41,12 +42,12 @@ Board: BerryBase NMCU-ESP32-U, WROOM-32 mit Platinenantenne, **38 Pins**, CP2102
 
 GPIO13 und GPIO14 sind frei (Ultraschallsensor verworfen), aber nicht für Pumpen geeignet.
 
-**MOSFET bei 3,3 V [DB]:** IRF520 nicht verwenden. Geeignet: Modul Adafruit 5648 (Pulldown und Freilaufdiode schon eingebaut, **nicht doppelt bestücken**) oder bedrahtet IRF3708 bzw. IRLB4132. IRLZ44N ist bei 3,3 V nicht spezifiziert. Einzel-MOSFET: GPIO → 220 Ω → Gate, 10 kΩ Gate nach GND, Source an GND, Drain an Pumpe Minus, Pumpe Plus an 5 V.
+**MOSFET bei 3,3 V [DB]:** IRF520 nicht verwenden. Geeignet: Modul Adafruit 5648 (Pulldown und Freilaufdiode schon eingebaut, **nicht doppelt bestücken**) oder bedrahtet IRF3708 bzw. IRLB4132. **Gewählt: IRLB4132.** Garantiert ist er erst ab 4,5 V, bei 3,0 V leitet er laut typischer Kennlinie über 10 A [DB]. Für 0,4 A reicht das auch bei ungünstiger Schwelle (2,35 V), messen in `LOCHRASTER.md` Abschnitt 5. IRLZ44N ist bei 3,3 V nicht spezifiziert. Einzel-MOSFET: GPIO → 220 Ω → Gate, 10 kΩ Gate nach GND, Source an GND, Drain an Pumpe Minus, Pumpe Plus an 5 V.
 **Freilaufdiode:** 1N4001 vorhanden, reicht. Kathode (Ring) an +5 V.
 
 ## 4. Sicherheit (Checkliste für Aufbau und Firmware)
 
-- [ ] **Schwimmer so einbauen, dass der Kontakt bei „Wasser da“ geschlossen ist.** Nur dann heißt ein Kabelbruch „leer“. Das entscheidet die Einbaulage, nicht die Firmware. Messung: `ARBEITSPLAN.md` N17.
+- [ ] **Schwimmer so einbauen, dass der Kontakt bei „Wasser da“ geschlossen ist.** Nur dann heißt ein Kabelbruch „leer“. Das entscheidet die Einbaulage, nicht die Firmware. Laut Schaltbild des Händlers ist es hängend im Lieferzustand **umgekehrt**: Clip abziehen, Schwimmkörper umdrehen, Clip wieder aufstecken (`CAD-V2.md` M4). Falsch herum meldet ein leerer Tank „Wasser da“, und die Pumpe läuft trocken. Deshalb **vor dem ersten Wasser** mit Durchgangsprüfer oder in C12 am Board prüfen: oben zu, unten offen.
 - [ ] **Endwiderstände am Schwimmer** (entschieden, 42; Werte sind Vorschlag): am Schalter 10 kΩ parallel, 4,7 kΩ in Reihe. Dann gilt an GPIO34: 0 V Kurzschluss, ca. 1,06 V Wasser, ca. 1,96 V leer, 3,3 V Kabelbruch [R]. Alles außerhalb der Fenster zählt als leer und wird als `sensor_error:level_pct` gemeldet, nicht als „Tank leer“.
 - [ ] Pumpenstrom nie über den Schwimmer führen. Schwimmer monatlich von Hand prüfen, ein klemmender Schwimmer bleibt unerkannt.
 - [ ] **Trockenlaufschutz hat Vorrang vor allem**, auch vor „Hand an“ und Sicherheitsmodus. Vollständige Rangfolge: `API.md` Abschnitt 6. Nach „leer“ Sperrzeit (Wert offen, Wassertest), weil Rücklauf aus dem Turm den Stand um 3-7 mm hebt [R].
@@ -86,8 +87,8 @@ CAD nur in 3D Builds. Lastenheft `CAD-V2.md`, Schnittstellenmaße `CAD-BAUTEILE.
 |---|---|
 | Pins, MOSFET, Pegel, Boot-Verhalten | gegen Datenblätter geprüft 2026-12-22, am Board offen |
 | Strombudget, Sicherung | gerechnet, Anlaufstrom der Pumpe unbekannt (messen) |
-| Schwimmer-Kontakt, Kabellängen, Sondenmaße | offen, Messblatt `CAD-V2.md` |
-| Diagramm V5 | überholt (alter Tank, keine Masse, keine Sicherung), V6 ist Punkt C32 |
+| Schwimmer-Kontakt, Kabellängen, Sondenmaße | aus Händlerangaben, Fotos und Schätzung (2026-12-29), nicht gemessen, Messblatt `CAD-V2.md` |
+| Diagramm V6 und Lochraster-Plan | gezeichnet, gegen eine gemeinsame Netzliste geprüft (C32), nicht aufgebaut. V5 liegt in `Archiv/2026-12-29/` |
 
 ## 9. Teile und Bestand
 

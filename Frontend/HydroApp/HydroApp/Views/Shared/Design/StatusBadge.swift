@@ -30,7 +30,7 @@ struct StatusBadge: View {
             case .notice: "Hinweis"
             case .warning: "Warnung"
             case .neutral: "unbekannt"
-            case .settling: "Läuft von selbst weiter"
+            case .settling: "Hinweis"
             }
         }
     }
@@ -50,7 +50,7 @@ struct StatusBadge: View {
         } icon: {
             Image(systemName: level.symbol).foregroundStyle(level.color)
         }
-        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
         // Kein Capsule: bei größter Schrift bricht der Text auf mehrere Zeilen um und würde am Rand kleben.
@@ -66,17 +66,14 @@ struct StatusBadge: View {
 struct StatusLine: View {
     let level: StatusBadge.Level
     let text: String
-    /// Eigenes Symbol samt Farbe, wo „gut“ nichts Neues sagt (Pflege: Tropfen).
-    var symbol: String?
-    var tint: Color?
 
     var body: some View {
         HStack(spacing: 7) {
-            Image(systemName: symbol ?? level.symbol)
+            Image(systemName: level.symbol)
             Text(text).fixedSize(horizontal: false, vertical: true)
         }
         .font(.hydroLabel)
-        .foregroundStyle(tint ?? level.color)
+        .foregroundStyle(level.color)
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(level.spokenName): \(text)")

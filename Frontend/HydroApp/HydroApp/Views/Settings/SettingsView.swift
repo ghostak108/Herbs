@@ -35,6 +35,7 @@ private struct SettingsHome: View {
     @Environment(AppState.self) private var app
     @Environment(SettingsModel.self) private var model
     @Environment(NotificationCoordinator.self) private var notifications: NotificationCoordinator?
+    @Environment(HerbStore.self) private var herbs
     @AppStorage(AppMode.storageKey) private var appMode: AppMode = .standard
 
     var body: some View {
@@ -65,7 +66,8 @@ private struct SettingsHome: View {
         return SettingsMenu.Summary(
             notificationsOn: notifications?.prefs.enabled ?? false,
             calibrated: ((app.settings?.dosing ?? draft?.dosing)?.stepsPerMl ?? 0) > 0,
-            scheduleRows: (draft?.schedules.circulation.count ?? 0) + (draft?.schedules.dosing.count ?? 0))
+            scheduleRows: (draft?.schedules.circulation.count ?? 0) + (draft?.schedules.dosing.count ?? 0),
+            herbs: herbs.herbs.count)
     }
 }
 

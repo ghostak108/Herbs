@@ -388,6 +388,7 @@ func run() async {
     check(AutoDosingRules.lastDoseText(state(.idle, last: at(9, 48)), now: now, timeZone: berlin) == "Zuletzt gedüngt: vor 12 Minuten", "zuletzt: vor 12 Minuten")
     check(AutoDosingRules.lastDoseText(state(.idle, last: at(6, 5)), now: now, timeZone: berlin) == "Zuletzt gedüngt: heute um 6:05 Uhr", "zuletzt: heute um")
     check(AutoDosingRules.lastDoseText(state(.idle), now: now, timeZone: berlin) == nil && AutoDosingRules.lastDoseText(nil, now: now, timeZone: berlin) == nil, "zuletzt: nichts heute")
+    check(AutoDosingRules.lastDoseText(state(.idle, today: 2), now: now, timeZone: berlin) == "Heute schon gedüngt", "zuletzt: ohne Zeitpunkt, keine Menge")
     // 13d: Start zeigt die Sperr-Karte nur bei „blocked“
     check(AutoDosingRules.blockedNotice(state(.blocked, .phOutOfRange))?.title == "Düngen pausiert, weil der Säuregrad nicht passt", "Start: Sperrkarte mit Grund")
     check(AutoDosingRules.blockedNotice(state(.idle)) == nil && AutoDosingRules.blockedNotice(state(.off)) == nil && AutoDosingRules.blockedNotice(state(.dosing)) == nil && AutoDosingRules.blockedNotice(nil) == nil, "Start: keine Karte ohne Sperre")
@@ -395,7 +396,6 @@ func run() async {
         let n = AutoDosingRules.blockedNotice(state(.blocked, reason))
         check(n != nil && n!.title.hasPrefix("Düngen pausiert, weil ") && n!.symbol == "pause.circle.fill", "Start: Sperrgrund \(reason.rawValue) hat Klartext")
     }
-    check(AutoDosingRules.todayText(state(.idle, today: 7)) == "Heute 7 ml" && AutoDosingRules.todayText(state(.idle, today: 3.5)) == "Heute 3,5 ml" && AutoDosingRules.todayText(nil) == nil, "Heute x ml")
 }
 
 await run()

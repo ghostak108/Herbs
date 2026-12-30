@@ -5,25 +5,6 @@ import Foundation
 // Grenzwerte, `alarms`); die Bewertung selbst kommt aus `TileAssessor`, hier wird sie nur in
 // Alltagssprache mit Handlungshinweis übersetzt.
 
-/// Stufe für die einfache Ansicht. Reihenfolge = Dringlichkeit; `unknown` gilt als „nachsehen“.
-/// `settling`: Etwas ruht gerade, geht aber von selbst weiter (z. B. Tagesmenge erreicht). Nichts zu tun, aber auch nicht „alles gut“.
-nonisolated enum HomeLevel: Int, Sendable, Comparable, Hashable {
-    case good, notice, action, unknown, settling
-
-    static func < (a: HomeLevel, b: HomeLevel) -> Bool { a.rank < b.rank }
-
-    /// good < settling < unknown < notice < action: ein unbekannter Zustand ist weniger dringend als eine Warnung.
-    private var rank: Int {
-        switch self {
-        case .good: 0
-        case .settling: 1
-        case .unknown: 2
-        case .notice: 3
-        case .action: 4
-        }
-    }
-}
-
 /// Eine Karte („Wasser: genug“).
 nonisolated struct HomeCard: Sendable, Equatable, Identifiable {
     var id: String
@@ -120,6 +101,13 @@ nonisolated enum HomeRules {
         }
     }
 
+    /// Zeile unter der Überschrift auf Start. `nil`, wo die Überschrift schon alles sagt: „gut“, und bei nicht frischen Werten
+    /// stünde unter „Gerade keine Verbindung“ sonst noch „Stand unbekannt“ (C63, Fund 21).
+    static func stageBadge(_ summary: HomeSummary, data: DataStatus) -> String? {
+        if summary.level == .good || (summary.level == .unknown && data != .current) { return nil }
+        return badge(summary)
+    }
+
     /// Hauptaussage, solange die Werte nicht frisch sind; `nil` bei `current` (dann sprechen die Werte selbst).
     static func notCurrent(_ data: DataStatus) -> (headline: String, hint: String)? {
         switch data {
@@ -211,9 +199,8 @@ nonisolated enum HomeRules {
             // Ersetzt den Punkt der Wasserkarte: eine Ursache, eine Aussage.
             items.removeAll { $0.cardID == level }
             let unclear = CareRules.levelUnclear(state)
-            let status = CareRules.circulationStatus(pump, levelUnclear: unclear)
-            items.append(HomeItem(level: .action, headline: unclear ? status.headline : "Bitte Wasser nachfüllen",
-                                  hint: status.detail, cardID: level, helpCode: unclear ? "sensor_error:level_pct" : "level_empty"))
+            items.append(HomeItem(level: .action, headline: unclear ? "Wasserstand unklar: Die Pumpe ist aus" : "Bitte Wasser nachfüllen",
+                                  hint: CareRules.dryRunDetail(pump, levelUnclear: unclear), cardID: level, helpCode: unclear ? "sensor_error:level_pct" : "level_empty"))
         } else if paused {
             items.append(HomeItem(level: .notice, headline: "Die Pumpe ist pausiert",
                                   hint: "Die Pflanzen bekommen gerade kein Wasser.", action: .resumePump))

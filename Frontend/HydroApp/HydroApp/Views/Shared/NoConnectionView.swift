@@ -5,6 +5,7 @@ import SwiftUI
 struct NoConnectionView: View {
     @Environment(AppState.self) private var app
     @Environment(ConnectionManager.self) private var link: ConnectionManager?
+    @Environment(LaunchRise.self) private var rise: LaunchRise?
     @Environment(\.openURL) private var openURL
     @AppStorage(AppMode.storageKey) private var appMode: AppMode = .standard
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -30,7 +31,7 @@ struct NoConnectionView: View {
                     let top = geo.safeAreaInsets.top, large = typeSize.isAccessibilitySize
                     ScrollView {
                         VStack(spacing: 0) {
-                            PlantHero(mood: .unknown, topInset: top, covered: true)
+                            PlantHero(mood: .unknown, topInset: top, calm: true, rise: rise)
                                 .frame(minHeight: top + (large ? 120 : 200), maxHeight: large ? top + 120 : .infinity)
                             information.padding(.horizontal, 24).padding(.bottom, 24).layoutPriority(1)
                         }
@@ -71,7 +72,7 @@ struct NoConnectionView: View {
                 Text(message)
             }
                 .font(.hydroBody).foregroundStyle(HydroColors.inkSecondary)
-                .dynamicTypeSize(...DynamicTypeSize.accessibility2)     // nie größer als der Titel (C63)
+                .dynamicTypeSize(...DynamicTypeSize.accessibility3)     // nie größer als der Titel (C63)
             VStack(spacing: 10) { actions }.padding(.top, 10)
         }
         .multilineTextAlignment(.center)
@@ -121,9 +122,12 @@ struct NoConnectionView: View {
     private var reserved: [String] {
         switch state {
         case .searching, .failed: Array(Set([ConnectionManager.notFoundText, lastFailure ?? ""]))
-        default: []
+        // „Verbinde …“ wird zu „Keine Verbindung“: Ohne den Platz rutschte die hängende Pflanze nach oben (C80).
+        default: isFaulty ? [] : [Self.offlineText]
         }
     }
+
+    private static let offlineText = "Dein Herbs antwortet nicht. Die App versucht es weiter. Prüfe, ob es eingeschaltet und im selben 2,4-GHz-WLAN ist."
 
     /// Verbunden, aber noch nie ein lesbarer Zustand: „antwortet nicht“ wäre falsch.
     private var isFaulty: Bool { app.connection == .faulty }
@@ -160,7 +164,7 @@ struct NoConnectionView: View {
                     + (appMode == .developer ? "\n\n" + (app.lastError?.technicalMessage ?? "") : "")
                 : app.lastError == nil
                 ? "Die ersten Werte werden geladen."
-                : "Dein Herbs antwortet nicht. Die App versucht es weiter. Prüfe, ob es eingeschaltet und im selben 2,4-GHz-WLAN ist."
+                : Self.offlineText
         }
     }
 }

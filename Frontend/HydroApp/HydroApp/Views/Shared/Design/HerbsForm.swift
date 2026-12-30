@@ -60,9 +60,21 @@ struct HerbsValueRow: View {
     let title: String
     let value: String
     init(_ title: String, value: String) { self.title = title; self.value = value }
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        LabeledContent(title) { Text(value).foregroundStyle(HydroColors.inkSecondary) }
+        if typeSize.isAccessibilitySize {
+            // Nebeneinander bliebe beiden nur eine schmale Spalte („Ver-sion des Geräts“).
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                Text(value).foregroundStyle(HydroColors.inkSecondary)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .combine)
+        } else {
+            LabeledContent(title) { Text(value).foregroundStyle(HydroColors.inkSecondary) }
+        }
     }
 }
 

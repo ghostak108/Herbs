@@ -129,6 +129,12 @@ model.setRange(.month, for: .waterTempC)
 deviceA.script[.history] = [.fail(.timeout)]
 await load()
 check(model.failures[.waterTempC] != nil && model.failures[.ecMsCm] == nil && model.commonFailure == nil && !model.refreshFailed, "Fehler trifft nur die eigene Karte")
+// Gerät wieder da: Fehler vergessen heißt sofort wieder fällig, ohne Fehler passiert nichts.
+let kept = model.charts[.ecMsCm]
+check(model.forgetFailures() && model.failures.isEmpty && model.charts[.ecMsCm] == kept, "Wieder verbunden: Fehler weg, Diagramme bleiben")
+check(!model.forgetFailures(), "Ohne Fehler nichts zu tun")
+for word in ["Zeitüberschreitung", "Verbindungsfehler", "HTTP"] { check(!SimpleHistoryRules.failureText.contains(word), "Verlauf: kein Fachwort \(word)") }
+check(HistoryStatus.failed.level == .unknown, "Nicht geladen: grau, nicht rot")
 model.setRange(.week, for: .waterTempC)
 check(model.failures[.waterTempC] == nil && model.isCurrent(.waterTempC), "Zurück zum alten Zeitraum: Diagramm ist noch da")
 await load()

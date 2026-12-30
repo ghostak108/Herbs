@@ -1,5 +1,5 @@
 #!/bin/bash
-# Kontrasttest der Designfarben (Colorsets im Asset-Katalog), ohne Test-Target (project.xcproj bleibt unverändert).
+# Kontrasttest der Designfarben (Colorsets im Asset-Katalog), ohne Xcode-Testziel.
 set -euo pipefail
 
 FRONTEND="$(cd "$(dirname "$0")/.." && pwd)"

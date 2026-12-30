@@ -10,6 +10,7 @@ struct HomeView: View {
 
 private struct HomeContent: View {
     @Environment(AppState.self) private var app
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var model: ControlModel
     @State private var help: HelpTopic?
@@ -19,6 +20,9 @@ private struct HomeContent: View {
     @ScaledMetric(relativeTo: .body) private var textMinHeight: CGFloat = 162
     @State private var stageOffset = StageOffset()
     @State private var navigator = StageNavigator()
+    @Environment(LaunchRise.self) private var rise: LaunchRise?
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.firstRunCovers) private var covered
 
     init(app: AppState) { _model = State(initialValue: ControlModel(app: app)) }
 
@@ -26,14 +30,19 @@ private struct HomeContent: View {
     private var freeStage: Bool { typeSize.isAccessibilitySize }
 
     var body: some View {
-        Group {
+        ZStack {      // hält beim Überblenden kurz beide Seiten
             if let state = app.state, let summary = app.homeSummary {
-                content(summary, state: state)
+                content(summary, state: state).transition(.opacity)
             } else {
-                NoConnectionView(place: .stage)
+                // Geht schneller, als die Bühne kommt: Sonst lägen zwei Überschriften übereinander.
+                NoConnectionView(place: .stage).transition(.asymmetric(insertion: .opacity, removal: .opacity.animation(.easeOut(duration: 0.12))))
             }
         }
+        // Der Topf steht auf beiden Seiten nicht gleich hoch: überblenden statt springen (C80).
+        .animation(reduceMotion ? nil : .smooth(duration: 0.4), value: app.state == nil)
         .background(HerbsColors.paper)
+        .task(id: riseKey) { await raisePlant() }
+        .task(id: jumpKey) { await jump() }
         .hapticOnChange(model.quietSuccesses)
         .feedbackOverlay(model.feedback, dismiss: { model.dismissFeedback() }) { CareFeedbackCard(feedback: $0) { model.dismissFeedback() } }
         .helpSheet($help)
@@ -44,10 +53,43 @@ private struct HomeContent: View {
         // Die Bühne läuft bis unter die Leiste: kein großer Titel, Leiste ohne eigene Fläche.
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)
+        #else
+        .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
         #endif
         #if DEBUG
         .toolbar { ToolbarItem(placement: .automatic) { DebugFaultMenu() } }
         #endif
+    }
+
+    // MARK: Aufrichten beim Start (C80)
+
+    private struct RiseKey: Equatable { let hanging, ready, hasData: Bool }
+    private var riseKey: RiseKey {
+        RiseKey(hanging: rise?.isHanging == true, ready: scenePhase == .active && !covered, hasData: app.state != nil)
+    }
+
+    /// Startet, sobald die Startseite wirklich zu sehen ist. Kommen während des Wartens Werte, beginnt es neu und dann mit ihnen.
+    private func raisePlant() async {
+        let key = riseKey
+        guard key.hanging, key.ready else { return }
+        try? await Task.sleep(for: LaunchRules.wait(hasData: key.hasData))
+        if !Task.isCancelled { rise?.release(hasData: key.hasData) }
+    }
+
+    // MARK: Sprung vom Widget (C83)
+
+    private struct JumpKey: Equatable { let jump: HomeJump?, ready: Bool }
+    /// Erst wenn beide Seiten ihre Höhe kennen, führt der Sprung an die richtige Stelle (Kaltstart: nach den ersten Werten).
+    private var jumpKey: JumpKey { JumpKey(jump: app.homeJump, ready: app.state != nil && stageHeight > 0 && valuesHeight > 0) }
+
+    private func jump() async {
+        let key = jumpKey
+        guard let jump = key.jump, key.ready else { return }
+        try? await Task.sleep(for: .milliseconds(100))      // der Scroll-Container übernimmt die Höhen erst im nächsten Durchgang
+        guard !Task.isCancelled else { return }
+        app.homeJump = nil
+        guard Date.now.timeIntervalSince(jump.at) < HomeJump.lifetime else { return }
+        if jump.toValues || stageOffset.y > 1 { navigator.go?(jump.toValues) }
     }
 
     /// Höhe der Pflanze unter der Leiste bei Bedienungshilfen-Schriften.
@@ -62,7 +104,7 @@ private struct HomeContent: View {
         StageScroller(pageHeight: max(stageHeight, page), contentHeight: stageHeight + valuesHeight, paging: !freeStage, offset: stageOffset, navigator: navigator) {
             pageContent(summary, state: state, top: top, bottom: bottom, page: page).environment(app)
         }
-        .ignoresSafeArea()
+        .ignoresSafeArea(edges: .vertical)      // seitlich nicht: Dort liegt auf iPad und Mac die Seitenleiste
         // Freie Bühne: Der Streifen kommt schon, sobald der Text die Leiste erreicht, nicht erst an den Werten.
         .modifier(StatusBarVeil(pageHeight: freeStage ? Self.smallPlant + 80 : page, solid: top, sheetAt: max(stageHeight, page) - 190, offset: stageOffset))
         }
@@ -131,11 +173,11 @@ private struct HomeContent: View {
     /// schaut die Karte mit den Werten hervor (`StagePeek`). Die Bühne ist Dekor (für VoiceOver verborgen); die Hauptaussage ist ein Element.
     private func hero(_ summary: HomeSummary, state: DeviceState, topInset: CGFloat, bottomInset: CGFloat) -> some View {
         VStack(spacing: 0) {
-            StageHero(mood: summary.mood, topInset: topInset, pageHeight: stageHeight, offset: stageOffset)
+            StageHero(mood: summary.mood, topInset: topInset, pageHeight: stageHeight, offset: stageOffset, rise: rise)
                 // Größte Schrift: fester, kleiner Platz für die Pflanze; der Text beginnt darunter und lässt sich scrollen.
                 .frame(minHeight: topInset + (freeStage ? Self.smallPlant : 40), maxHeight: freeStage ? topInset + Self.smallPlant : .infinity)
 
-            StageText(copy: StageCopy(headline: summary.headline, level: summary.level, badge: summary.level == .good ? nil : HomeRules.badge(summary),
+            StageText(copy: StageCopy(headline: summary.headline, level: summary.level, badge: HomeRules.stageBadge(summary, data: app.dataStatus),
                                       hint: summary.hint ?? (summary.level == .good ? "Du musst gerade nichts tun." : nil)),
                       stale: app.dataStatus != .current, since: app.lastDataAt)
             // Gleiche Höhe in fast allen Zuständen: Pflanze und Knöpfe bleiben stehen, wenn sich die Aussage ändert.
@@ -158,8 +200,7 @@ private struct HomeContent: View {
         switch action {
         case .resumePump: Task { await model.setCirculation(.auto, plainLanguage: true) }
         case .choosePlan: app.selection = .care
-        case .blockHelp(let reason): help = .forBlock(reason)
-        case .alarmHelp(let code): help = .forAlarm(code)
+        case .blockHelp, .alarmHelp: help = action.helpTopic
         }
     }
 }
@@ -170,8 +211,12 @@ private struct StageHero: View {
     let topInset: CGFloat
     let pageHeight: CGFloat
     let offset: StageOffset
+    let rise: LaunchRise?
 
-    var body: some View { PlantHero(mood: mood, topInset: topInset, covered: offset.y > pageHeight - 1) }
+    /// Im ersten Bild ist die Höhe noch 0: Das heißt nicht verdeckt, sonst fiele der weiche Wechsel aus dem Grau aus (C80).
+    private var covered: Bool { pageHeight > 0 && offset.y > pageHeight - 1 }
+
+    var body: some View { PlantHero(mood: mood, topInset: topInset, covered: covered, rise: rise) }
 }
 
 /// Die Werte-Karten sind auch dann aufgebaut, wenn nur die Bühne zu sehen ist: Symbole und rollende Zahlen liefen dort
@@ -257,7 +302,7 @@ private struct ValuesHead: View {
                 SheetGrip().frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Zur Bühne")
+            .accessibilityLabel("Zurück zum Start")
             .accessibilityHint("Springt zurück nach oben")
             Text("Werte").font(.herbsStage).foregroundStyle(HydroColors.ink)
                 .accessibilityAddTraits(.isHeader)

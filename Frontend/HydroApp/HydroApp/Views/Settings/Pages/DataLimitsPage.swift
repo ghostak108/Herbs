@@ -10,7 +10,7 @@ struct DataLimitsPage: View {
         HerbsForm {
             SettingsStatusSection()
             Section {
-                ForEach(SettingsMenu.dataMetrics(sensors: app.state?.sensorStatus)) { metric in
+                ForEach(SettingsMenu.dataMetrics(sensors: app.sensorStatus)) { metric in
                     NavigationLink {
                         MetricLimitsPage(metric: metric)
                             .environment(model)

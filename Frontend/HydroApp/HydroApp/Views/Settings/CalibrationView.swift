@@ -7,14 +7,15 @@ struct CalibrationView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var model: CalibrationModel
+    @State private var asksStop = false
 
     init(app: AppState) {
         _model = State(initialValue: CalibrationModel(app: app))
     }
 
     var body: some View {
-        NavigationStack {
-            WizardPage(title: "Anderer Dünger", step: model.stepNumber, count: CalibrationModel.stepCount, page: pageKey, problem: model.saveFailure,
+        WizardShell(title: "Anderer Dünger", closeTitle: "Schließen", closeSymbol: "xmark", close: { if isRunning { asksStop = true } else { dismiss() } }) {
+            WizardPage(title: "Anderer Dünger", step: model.stepNumber, count: CalibrationModel.stepCount, page: pageKey, problem: model.saveFailure ?? model.runProblem,
                        primary: primary, secondary: secondary) { top in
                 MeasuringCup(fill: fill, hose: hose, done: isDone).padding(.top, top + 4).padding(.bottom, 8)
             } content: {
@@ -29,23 +30,17 @@ struct CalibrationView: View {
             .feedbackOverlay(model.control.feedback.flatMap { $0.kind == .failure ? $0 : nil }, dismiss: { model.control.dismissFeedback() }) {
                 FeedbackBanner(feedback: $0) { model.control.dismissFeedback() }
             }
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button { dismiss() } label: {
-                        #if os(iOS)
-                        Image(systemName: "xmark")      // schmal, damit der Titel mittig steht
-                        #else
-                        Text("Schließen")
-                        #endif
-                    }
-                    .accessibilityLabel("Schließen")
-                }
-            }
         }
         #if os(macOS)
-        .frame(minWidth: 420, minHeight: 560)
+        .frame(minWidth: 480, minHeight: 600)
         #endif
         .interactiveDismissDisabled(isBusy)
+        // Schließen ließe die Pumpe weiterlaufen, ohne Knopf zum Abbrechen.
+        .alert("Pumpe läuft. Testlauf stoppen?", isPresented: $asksStop) {
+            Button("Weiter messen", role: .cancel) {}
+            Button("Stoppen und schließen", role: .destructive) { Task { if await model.stopRun() { dismiss() } } }
+        }
+        .onChange(of: isRunning) { _, running in if !running { asksStop = false } }
     }
 
     /// Schritt und Abschluss gemeinsam: am Ende nur „Erfolg“, nicht zusätzlich der Schrittwechsel.
@@ -114,6 +109,10 @@ struct CalibrationView: View {
             }
             Text("1 Schritt = 10 ms Laufzeit. Mehr Schritte geben eine genauere Messung.")
                 .font(.hydroCaption).foregroundStyle(HydroColors.inkSecondary)
+            if let problem = model.runProblem {
+                Label { Text(problem) } icon: { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(HydroColors.sunText) }
+                    .font(.callout).foregroundStyle(HydroColors.ink).fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 

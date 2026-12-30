@@ -153,6 +153,13 @@ for data in DataStatus.allCases where data != .current {
     let warned = sum(water, data: data)
     check(warned.cards.contains { $0.level == .action || $0.level == .notice }, "\(data): Warnung bleibt Warnung")
 }
+// Start: „Stand unbekannt“ steht nicht unter einer Überschrift, die das schon sagt (C63, Fund 21).
+for data in DataStatus.allCases where data != .current {
+    check(HomeRules.stageBadge(sum(healthy(), data: data), data: data) == nil && HomeRules.stageBadge(sum(water, data: data), data: data) == nil, "\(data): keine Zeile unter der Überschrift")
+}
+check(HomeRules.stageBadge(sum(healthy()), data: .current) == nil, "gut: keine Zeile")
+check(HomeRules.stageBadge(multiSum, data: .current) == "Jetzt handeln", "Warnung: Zeile bleibt")
+check(HomeRules.stageBadge(multiSum, data: .offline) == "Jetzt handeln", "Warnstufe bleibt auch bei altem Stand")
 let okTile = TileAssessor.assess(metric: .waterTempC, value: 20, status: .ok, threshold: nil, alarms: [])
 let warmTile = TileAssessor.assess(metric: .waterTempC, value: 30, status: .ok, threshold: Threshold(min: nil, max: 26), alarms: [])
 check(okTile.asOf(.current).looksGood && okTile.note == "in Ordnung", "Kachel frisch: grün")
@@ -251,6 +258,8 @@ do {
     check(card(sum(old), .levelPct)?.word == "nicht aktuell" && sum(old).level != .good, "Füllstand stale: \(card(sum(old), .levelPct)?.word ?? "-")")
     var dryRun = healthy(); dryRun.actuators.circulation.on = false; dryRun.actuators.circulation.reason = .dryRunProtection
     check(sum(dryRun).headline == "Bitte Wasser nachfüllen" && sum(dryRun).level == .action, "Trockenlaufschutz: \(sum(dryRun).headline)")
+    var unclearTank = dryRun; unclearTank.sensorStatus[.levelPct] = .error; unclearTank.measurements.levelPct = nil
+    check(sum(unclearTank).headline == "Wasserstand unklar: Die Pumpe ist aus", "Füllstand unklar: nicht „nachfüllen“ (\(sum(unclearTank).headline))")
     var both = broken; both.actuators.circulation.on = false; both.actuators.circulation.reason = .dryRunProtection
     check(sum(both).headline == "Wasserstand unklar: Die Pumpe ist aus" && sum(both).level == .action && sum(both).items.count == 1, "Füllstand unklar, Pumpe aus: \(sum(both).headline) \(sum(both).items.count)")
     var blocked = healthy(); blocked.autoDosing = AutoDosingState(state: .blocked, reason: .dailyLimit, nextCheckUtc: nil, lastDoseUtc: nil, dosedTodayMl: 5)

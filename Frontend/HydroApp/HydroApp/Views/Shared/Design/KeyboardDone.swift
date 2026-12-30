@@ -42,7 +42,7 @@ struct KeyboardDoneButton: View {
                 Text("Fertig")
             }
             .font(.body.weight(.semibold))
-            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+            .dynamicTypeSize(...DynamicTypeSize.accessibility3)
             .frame(minHeight: 44)
             .contentShape(Rectangle())
         }

@@ -8,8 +8,7 @@ struct WelcomeView: View {
     let onSkip: () -> Void
 
     @State private var grown = false
-    @State private var buttonFrame = CGRect.zero
-    @State private var touch: CGPoint?
+    @State private var touch = CGPoint.zero
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -27,26 +26,19 @@ struct WelcomeView: View {
 
     private var bottomBar: some View {
         VStack(spacing: 16) {
-            Button("Einrichten", action: start)
+            Button("Einrichten") { Task { onSetup(touch) } }
                 .buttonStyle(PillButtonStyle(kind: .cream))
-                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { buttonFrame = $0 }
-                // Merkt sich nur den Ort. Auslösen bleibt beim Knopf, so behält er Druckkante und Bedienungshilfen.
-                .simultaneousGesture(DragGesture(minimumDistance: 0, coordinateSpace: .global).onChanged { touch = $0.startLocation })
+                .tracksTouch($touch)
             Button(action: onSkip) {
                 // Höhe in der Beschriftung: Außen am Knopf wäre nur der Text antippbar.
                 Text("Überspringen").padding(.horizontal, 16).frame(minHeight: 44).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .font(.callout).dynamicTypeSize(...DynamicTypeSize.accessibility1).foregroundStyle(HerbsColors.cream)
+            .font(.callout).dynamicTypeSize(...DynamicTypeSize.accessibility2).foregroundStyle(HerbsColors.cream)
         }
         .padding(.horizontal, 28).padding(.bottom, 12)
-        .frame(maxWidth: 520)
+        .frame(maxWidth: 456)
         .frame(maxWidth: .infinity)
-    }
-
-    /// Knopf und Geste melden sich beim Loslassen fast gleichzeitig, die Reihenfolge ist nicht fest. Deshalb erst danach den Ort lesen.
-    private func start() {
-        Task { onSetup(touch ?? CGPoint(x: buttonFrame.midX, y: buttonFrame.midY)) }
     }
 
     private var titlePage: some View {
@@ -54,7 +46,7 @@ struct WelcomeView: View {
         ScrollView {
         VStack(spacing: 28) {
             Spacer()
-            GrowingHerbsLogo(size: 84)
+            GrowingHerbsLogo(size: geo.size.width > 600 ? 132 : 96)
             HerbsWordmark(tagline: WelcomeRules.tagline, uppercaseTagline: false)
                 .fixedSize(horizontal: false, vertical: true)
                 .opacity(grown ? 1 : 0).offset(y: grown ? 0 : 10)
