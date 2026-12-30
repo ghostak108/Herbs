@@ -29,11 +29,12 @@ Stand: 30. Dezember 2026. Ich passe die Liste nach jedem größeren Schritt an.
 
 ## 3D-Druck
 
-- [x] Erster Turm gedruckt
-- [x] Passringe und Dichtprobe konstruiert
-- [ ] Passringe und Dichtprobe drucken
-- [ ] Neuer Tank
-- [ ] Elektronikbox neben dem Turm
+- [x] Kleiner Testturm gedruckt
+- [x] Fünf Entwürfe für eine größere Anlage, gewählt ist die Leuchte
+- [x] Leuchte konstruiert: Das Wasser läuft nach jedem Pumpenlauf komplett in den Tank zurück
+- [ ] Passprobe und Wasserprobe drucken
+- [ ] Sockel mit Tank
+- [ ] Schirm mit Licht
 
 ## Firmware
 

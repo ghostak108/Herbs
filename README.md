@@ -1,10 +1,10 @@
 # 🌿 Herbs
 
-Ich baue eine kleine Hydroponik-Anlage für Küchenkräuter. Ein Turm auf einem Wassertank, die Kräuter wachsen ohne Erde, ein ESP32 kümmert sich um Pumpe und Dünger und auf dem iPhone sehe ich, wie es den Pflanzen geht.
+Ich baue eine Hydroponik-Anlage für Küchenkräuter. Sie sieht aus wie eine runde Tischleuchte: fünf Kräuter um eine Säule, der Wassertank im Sockel, das Licht im Schirm. Die Kräuter wachsen ohne Erde, ein ESP32 kümmert sich um Pumpe und Dünger und auf dem iPhone sehe ich, wie es den Pflanzen geht.
 
 Das Projekt läuft noch. Die App ist schon weit, die Elektronik ist geplant, aber noch nicht aufgebaut. Was genau fertig ist und was nicht, steht weiter unten.
 
-*Short version: a small hydroponic herb tower with an ESP32 and a native SwiftUI app for iPhone and Mac. Work in progress, docs are in German.*
+*Short version: a hydroponic herb lamp for five plants with an ESP32 and a native SwiftUI app for iPhone and Mac. Work in progress, docs are in German.*
 
 Letztes Update: 30. Dezember 2026
 
@@ -33,7 +33,7 @@ Ein paar Sachen waren mir von Anfang an wichtig:
 | **App** | Alle Bildschirme stehen und sie läuft auf meinem iPhone. Bisher aber nur mit einem simulierten Gerät, mit der echten Anlage war sie noch nie verbunden. |
 | **Schnittstelle** | Version 1.5 steht, auch was bei Ausfällen passieren soll: [docs/API.md](docs/API.md) |
 | **Elektronik** | Schaltplan, Lochraster-Plan und Teileliste sind fertig. Gelötet und gemessen ist noch nichts: [docs/HARDWARE.md](docs/HARDWARE.md) |
-| **3D-Druck** | Der erste Turm ist gedruckt. Passringe und Dichtprobe sind konstruiert, Tank und Elektronikbox kommen noch. |
+| **3D-Druck** | Mit einem kleinen Turm habe ich angefangen, jetzt wird es die Leuchte. Sie ist fertig konstruiert, gerade drucke ich die ersten Passproben. Mit Wasser getestet ist noch nichts. |
 | **Firmware** | Zeitpläne, Alarme und die Dosierlogik sind geschrieben und am Mac getestet. Auf dem Board lief davon noch nichts: [docs/FIRMWARE-WORKFLOW.md](docs/FIRMWARE-WORKFLOW.md) |
 | **Mit Wasser** | Kommt, sobald die Hardware da ist. |
 
@@ -56,7 +56,7 @@ Geschrieben in SwiftUI für iPhone und Mac, ohne fremde Pakete. Auf dem iPad lä
 - **Pflege:** Pumpe an und aus, Düngen und der Zeitplan. Pro Karte ein Zeichen und ein Satz.
 - **Verlauf:** Kurven über 1, 7 oder 30 Tage.
 - **Meldungen:** Was los war und was man tun kann. Dazu gibt es eine Hilfe mit Suche.
-- **Meine Kräuter:** Was gerade im Turm wächst und seit wann.
+- **Meine Kräuter:** Was gerade wächst und seit wann.
 - **Entwicklermodus:** Rohwerte, Diagramme und Steuerung für alle, die es genau wissen wollen.
 
 Eine Regel zieht sich durch die ganze App: **Ein alter Wert darf nie so aussehen, als wäre er gerade gemessen.** Ist die Verbindung weg, steht da „zuletzt genug“ und kein grüner Haken.

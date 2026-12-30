@@ -6,7 +6,7 @@ Stand: 2026-12-29 (C32). **Noch nichts aufgebaut, nichts gemessen.** Kennzeichnu
 
 ## 1. Systembild
 
-5-V-Netzteil → Sicherung → 5-V-Schiene → ESP32 und zwei MOSFETs (schalten die Masseseite) → Tauchpumpe und später Dosierpumpe. Sensoren an 3,3 V. Die App spricht per WLAN mit dem ESP32. Alles sitzt in der Elektronikbox neben dem Turm, nur Pumpe und Sonden sind im Tank.
+5-V-Netzteil → Sicherung → 5-V-Schiene → ESP32 und zwei MOSFETs (schalten die Masseseite) → Tauchpumpe und später Dosierpumpe. Sensoren an 3,3 V. Die App spricht per WLAN mit dem ESP32. Alles sitzt im Technikfach der Leuchte neben dem Tank, nur Pumpe und Sonden sind im Tank.
 
 ## 2. Versorgung
 
@@ -47,10 +47,10 @@ GPIO13 und GPIO14 sind frei (Ultraschallsensor verworfen), aber nicht für Pumpe
 
 ## 4. Sicherheit (Checkliste für Aufbau und Firmware)
 
-- [ ] **Schwimmer so einbauen, dass der Kontakt bei „Wasser da“ geschlossen ist.** Nur dann heißt ein Kabelbruch „leer“. Das entscheidet die Einbaulage, nicht die Firmware. Laut Schaltbild des Händlers ist es hängend im Lieferzustand **umgekehrt**: Clip abziehen, Schwimmkörper umdrehen, Clip wieder aufstecken (`CAD-V2.md` M4). Falsch herum meldet ein leerer Tank „Wasser da“, und die Pumpe läuft trocken. Deshalb **vor dem ersten Wasser** mit Durchgangsprüfer oder in C12 am Board prüfen: oben zu, unten offen.
+- [ ] **Schwimmer so einbauen, dass der Kontakt bei „Wasser da“ geschlossen ist.** Nur dann heißt ein Kabelbruch „leer“. Das entscheidet die Einbaulage, nicht die Firmware. Laut Schaltbild des Händlers ist es hängend im Lieferzustand **umgekehrt**: Clip abziehen, Schwimmkörper umdrehen, Clip wieder aufstecken (`CAD-BAUTEILE.md` M4). Falsch herum meldet ein leerer Tank „Wasser da“, und die Pumpe läuft trocken. Deshalb **vor dem ersten Wasser** mit Durchgangsprüfer oder in C12 am Board prüfen: oben zu, unten offen.
 - [ ] **Endwiderstände am Schwimmer** (entschieden, 42; Werte sind Vorschlag): am Schalter 10 kΩ parallel, 4,7 kΩ in Reihe. Dann gilt an GPIO34: 0 V Kurzschluss, ca. 1,06 V Wasser, ca. 1,96 V leer, 3,3 V Kabelbruch [R]. Alles außerhalb der Fenster zählt als leer und wird als `sensor_error:level_pct` gemeldet, nicht als „Tank leer“.
 - [ ] Pumpenstrom nie über den Schwimmer führen. Schwimmer monatlich von Hand prüfen, ein klemmender Schwimmer bleibt unerkannt.
-- [ ] **Trockenlaufschutz hat Vorrang vor allem**, auch vor „Hand an“ und Sicherheitsmodus. Vollständige Rangfolge: `API.md` Abschnitt 6. Nach „leer“ Sperrzeit (Wert offen, Wassertest), weil Rücklauf aus dem Turm den Stand um 3-7 mm hebt [R].
+- [ ] **Trockenlaufschutz hat Vorrang vor allem**, auch vor „Hand an“ und Sicherheitsmodus. Vollständige Rangfolge: `API.md` Abschnitt 6. Nach „leer“ Sperrzeit (Wert offen, Wassertest), weil der Rücklauf aus den Schalen den Stand um ca. 8 mm hebt [R].
 - [ ] **Vor Arbeiten an Schlauch, Pumpe oder Tank: Netzstecker ziehen.** Die Pause in der App reicht nicht, sie endet von selbst und die Pumpe läuft ohne Rückfrage an (Entscheidung 38).
 - [ ] **EC nahe 0 ist ein Sensorfehler, kein niedriger Wert.** Eine abgezogene oder trockene Sonde liefert 0 V, die Regelung würde sonst düngen.
 - [ ] **EC ab ca. 2,0 mS/cm ist „über Messbereich“** (Status `out_of_range`). Der Sensor endet rechnerisch bei 2,24 mS/cm und bleibt dort stehen.
@@ -79,7 +79,7 @@ Menge = Förderrate × Laufzeit. **1 Schritt = 10 ms** (Entscheidung 1). Anlauf,
 
 ## 7. Mechanik
 
-CAD nur in 3D Builds. Lastenheft `CAD-V2.md`, Schnittstellenmaße `CAD-BAUTEILE.md`. Heutiger Tank: innen Ø 133 × 49,7 mm, höchstens 690 ml. Alles außer Schläuchen und Elektrik wird selbst gedruckt. **Steigleitung ist der Schlauch, der der Pumpe beiliegt** (außen 8 mm); der Elecrow-Schlauch (4/6 mm) passt nur für die Dosierung.
+CAD nur in 3D Builds. Anlage ist die Leuchte mit 5 Pflanzen, Tank 2,46 l nutzbar plus 0,96 l Rest [R]. Messblatt und Tests: `CAD-BAUTEILE.md`. Alles außer Schläuchen und Elektrik wird selbst gedruckt. **Steigleitung ist der Schlauch, der der Pumpe beiliegt** (außen 8 mm); der Elecrow-Schlauch (4/6 mm) passt nur für die Dosierung.
 
 ## 8. Prüfstatus
 
@@ -87,7 +87,7 @@ CAD nur in 3D Builds. Lastenheft `CAD-V2.md`, Schnittstellenmaße `CAD-BAUTEILE.
 |---|---|
 | Pins, MOSFET, Pegel, Boot-Verhalten | gegen Datenblätter geprüft 2026-12-22, am Board offen |
 | Strombudget, Sicherung | gerechnet, Anlaufstrom der Pumpe unbekannt (messen) |
-| Schwimmer-Kontakt, Kabellängen, Sondenmaße | aus Händlerangaben, Fotos und Schätzung (2026-12-29), nicht gemessen, Messblatt `CAD-V2.md` |
+| Schwimmer-Kontakt, Kabellängen, Sondenmaße | aus Händlerangaben, Fotos und Schätzung (2026-12-29), nicht gemessen, Messblatt `CAD-BAUTEILE.md` |
 | Diagramm V6 und Lochraster-Plan | gezeichnet, gegen eine gemeinsame Netzliste geprüft (C32), nicht aufgebaut. V5 liegt in `Archiv/2026-12-29/` |
 
 ## 9. Teile und Bestand
